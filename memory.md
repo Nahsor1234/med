@@ -73,7 +73,7 @@ Other: `Blood/build.gradle.kts` (version, description), `build.gradle.kts` + `se
 ## Current status (checked 2026-12-26)
 - Version **9**. main = `c35b8c8`. CI passed. Published: `Blood-c35b8c8.cs3`.
 - Owner confirmed **v5** works on the phone.
-- **v6 to v9: build only. No phone test reported.**
+- **v6 to v9: build only, except: owner reports the video colour filter does not work** (version not stated).
 - No real AI provider call has been tested.
 
 ## Known issues / to check on the phone (from reading code, not tested)
@@ -102,7 +102,20 @@ Other: `Blood/build.gradle.kts` (version, description), `build.gradle.kts` + `se
 | Create memory.md | Claude (Sonnet 5.6) | memory.md | Done |
 | Phone test of v9 (includes v6 to v8 changes) | owner | none | Open |
 
-Next code task: waiting for the owner.
+Next: **v10** (Claude, Sonnet 5.6). Plan sent 2026-12-26, **waiting for owner approval**. No code files claimed yet.
+1. Settings: one card per section, rows split by lines (owner sent a mockup).
+2. More useful top box.  3. Grey theme with red only as accent.
+4. "Source language" becomes "Filters" (language, quality, more).
+5. Fix video colour filter (owner: still not working; need the log).
+6. Thinking level per AI use (search, home).
+7. Better system prompt. The rule against sexual content about minors stays.
+8. User-made home topics filled by AI; other rows must not wait for AI.
+9. AI requests in parallel.  10. Loading placeholder for AI rows.  11. Blood on top of search.
+
+App facts (CloudStream v4.9.1 source):
+- Home waits for ALL rows of a provider before showing any; one AI row would delay the whole page.
+- Grouped search view puts pinned providers on top (`DataStoreHelper.pinnedProviders`).
+- Player layouts use `texture_view`, so the filter targets the right view type.
 
 ## Change log
 | Date | AI | Ver | Commit | Change |
