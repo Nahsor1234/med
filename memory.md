@@ -21,7 +21,8 @@
 ## How it works
 1. Search: titles come from Cinemeta and Kitsu (title data only, no video). Only whole-word matches are kept.
 2. If the databases find nothing, installed providers are searched directly and results are merged by title and year.
-3. Home page: 7 rows from Cinemeta and Kitsu, plus up to 8 user topics filled by AI (v10). Home never waits
+3. Home page: ready-made rows from Cinemeta and Kitsu, plus up to 8 AI rows. All rows can be added, removed
+   and reordered. Home never waits
    for the AI: saved picks show, new ones are fetched in the background, at most once a day.
 4. Play: installed providers are searched for that title/episode. Preferred language sources go out first.
 5. `ai: ...` search: the AI suggests titles; only titles found in the databases are shown.
@@ -33,9 +34,13 @@
 - Season names such as "High School DxD New".
 - AI search: Gemini, OpenAI, Claude, OpenRouter, Groq, custom (https only). Streamed reply and thinking,
   thinking level (Default/Off/Low/Medium/High) per model, "your taste" text. Key stored only on the phone.
-  The system prompt is built in (AiText.kt); it is shown in detailed logs.
-- Video colour filters with sliders and before/after sample (unofficial: while on, the player is moved from its
-  SurfaceView to a TextureView that can be tinted).
+  The system prompt is the owner's text (AiText.kt); it is shown in detailed logs. `[]` means no match.
+- Video filters: presets, sliders, saved filters (max 20). Gamma, shadows, highlights, sharpness need
+  Android 13+ (shader). While on, the player moves from SurfaceView to TextureView (unofficial).
+- Ask AI for a filter: uses the set-up AI and saves the result; else copy prompt and paste reply.
+- "Filter" button in the player. Preview picture: `preview.jpg` in the repo, downloaded once.
+- Watch history for "Recommended for you": off by default; only up to 15 titles.
+- Source names on two lines with language flags. Next episode prefers the same source.
 - Source filters: language, minimum quality, hide camera copies, hide torrents, links per provider.
 - Blood pinned on top of grouped search results (on/off). Thinking level separate for search and Home.
 - Live logs: filters, find, detailed mode, copy, save to Downloads (Android 10+), previous run kept.
@@ -51,7 +56,8 @@ Code is in `Blood/src/main/kotlin/com/example/`.
 | FilterUi.kt | Video filter screen |
 | HomeUi.kt | Home rows screen |
 | HomeRows.kt | Ready-made rows, watch history for AI |
-| Looks.kt | Saved filters, sharpening, Ask AI prompt and reply reading |
+| Looks.kt | Saved filters, shader, Ask AI prompt and reply reading |
+| SameSource.kt | Keeps the next episode on the same source |
 | PlayerButton.kt | Filter button and panel in the player |
 | Database.kt | Cinemeta and Kitsu: search, home rows, details, AI title lookup |
 | Finder.kt | Finds a database title/episode on one provider (10 min page cache) |
@@ -64,7 +70,7 @@ Code is in `Blood/src/main/kotlin/com/example/`.
 | Recommend.kt | AI suggestions for search and Home topics |
 | Widgets.kt | Theme colours, cards, rows, icons |
 | ColorMath.kt | Filter presets and colour matrix |
-| Preview.kt | Sample picture and compare slider |
+| Preview.kt | Preview picture and compare slider |
 | BloodLog.kt | Log storage (memory + file), hides API keys |
 | LogText.kt | Log levels and filters |
 
@@ -82,15 +88,13 @@ Other: `Blood/build.gradle.kts` (version, description), `build.gradle.kts` + `se
 - Install URL: https://raw.githubusercontent.com/Nahsor1234/med/main/repo.json
 - There are no automated tests. Testing = CI build + manual test on the phone.
 
-## v11 (branch `v11`)
-- Night filter removed. New: Clear, Cinema, Anime, Bright; warmth, tint, sharpness (Android 13+, experimental).
-- Home rows: all can be added, removed, reordered. History switch is off by default.
-
-## Current status (checked 2026-12-26)
-- Version **10** (PR #3). CI passed.
-- Owner confirmed **v5** works on the phone.
-- **v6 to v10: no phone test, except v9: owner reported the colour filter did not work** (fixed in v10, untested).
-- No real AI provider call has been tested.
+## Current status (checked 2026-12-27)
+- Version **17** is merged and published. PR #11 (keep old builds) is merged.
+- Owner's phone reports: v5 works; colour filter works; player Filter button seen; updating works again
+  after the digest error.
+- **No test report for:** same source, gamma/shadows/highlights/sharpness, Ask AI, watch history,
+  two-line source names, v17 preview picture.
+- No successful real AI call is confirmed. One failed with no titles (Nemotron); v12 added a retry.
 
 ## Known issues / to check on the phone (from reading code, not tested)
 - "Hindi only" is not fully strict: if no Hindi source arrives in the first 8 s, other languages are
@@ -111,23 +115,26 @@ Other: `Blood/build.gradle.kts` (version, description), `build.gradle.kts` + `se
 - Some providers missed: use the paged search API (`b71c3dd`).
 - Stale cached builds: unique file name per build (`9e5023e`).
 - v5 build failed (Collector type argument): fixed in `861d516`.
+- v14 publish build failed on `main` once; rerun passed. Cause not confirmed.
+- Digest error on update: a stale list asked for a deleted .cs3 (404). CI now keeps 10 builds (PR #11).
+  Reopen CloudStream to reload the list.
+- To change the preview picture, also change its saved file name in `FilterUi.kt`, or phones keep the old one.
 
 ## Open tasks
 | Task | AI | Files | Status |
 |---|---|---|---|
-| v10 (owner approved) | Claude (Sonnet 5.6) | `Blood/` | Merged and published (PR #3), CI passed. Not tested on a phone |
-| v11 (owner approved, rows from Cinemeta/Kitsu): new filters, custom and saved filters, Ask AI prompt + paste, player Filter button, better preview, manageable Home rows, optional watch history | Claude (Sonnet 5.6) | `Blood/` | Merged (PR #4). Owner runs v11; filter button seen |
-| v12: fix AI "No titles in the reply" (owner log, Nemotron on Custom) | Claude (Sonnet 5.6) | `Ai.kt` | PR #5 open, CI passed. Not merged; cause not confirmed, no real AI call tested |
-| v13 (owner approved): owner's new AI prompt, white AI log lines, same source on next episode | Claude (Sonnet 5.6) | `Blood/` | On branch `v13`, not tested on a phone |
-| v14 (owner confirmed): two-line source names with flags, Ask AI uses the set-up AI, compact popups, anime preview picture, gamma/shadows/highlights. Early next-episode search dropped | Claude (Sonnet 5.6) | `Blood/` | On branch `v14`, not tested on a phone |
-| v15 (owner asked): fixed preview picture URL with the old method as backup; AI filters save automatically | Claude (Sonnet 5.6) | `FilterUi.kt` | On branch `v15`, not tested on a phone |
-| Phone test of v10 | owner | none | Owner reported the colour filter works |
+| Phone test of the untested items above | owner | none | Open |
+
+Ideas offered to the owner, **not approved** (explain and wait first): strict "Hindi only"; backup/restore
+settings; remember source after restart; automatic tests; skip failing providers for a while; save Home rows;
+"not interested" list; backup AI model; "What's new" popup; better README.
 
 Facts from CloudStream v4.9.1 source:
 - The player uses a SurfaceView (`texture_view` in the layouts is on the wrong tag). Why the old filter failed.
 - Home waits for ALL rows of a provider before showing any.
 - Grouped search view puts pinned providers on top (last entry of `pinnedProviders` first).
-- Owner decision: (replaced in v13) the system prompt is now the owner's text. The safety rule stays; adult titles are allowed.
+- Next-episode links are preloaded by the app at 80%. The owner dropped the early-search idea.
+- Owner decision: the system prompt is the owner's text. The safety rule stays; adult titles are allowed.
 
 ## Change log
 | Date | AI | Ver | Commit | Change |
@@ -140,10 +147,6 @@ Facts from CloudStream v4.9.1 source:
 | 2026-12-26 | Claude (Sonnet 5.6) | 9 | this commit | Added memory.md (no code change) |
 | 2026-12-26 | Claude (Sonnet 5.6) | 10 | this commit | Video filter fix, grey grouped UI, filters, AI Home topics, per-use thinking, pin, old name removed |
 | 2026-12-26 | Claude (Sonnet 5.6) | 11 | PR #4 | Filters, saved filters, Ask AI, player button, preview, Home rows, watch history option |
-| 2026-12-26 | Claude (Sonnet 5.6) | 12 | PR #5 | AI replies without titles: retry once, log stop reason, larger Nemotron limit |
-| 2026-12-26 | Claude (Sonnet 5.6) | 13 | `v13` | New prompt, white AI logs, same source for next episode (`SameSource.kt`) |
-| 2026-12-26 | Claude (Sonnet 5.6) | 14 | `v14` | Source labels, Ask AI, popups, anime preview, gamma/shadows/highlights |
-| 2026-12-26 | Claude (Sonnet 5.6) | 15 | `v15` | Preview picture URL, AI filters auto-save. Note: a publish removes the old .cs3, so a phone with a stale list gets a digest error until it reloads |
-| 2026-12-26 | Claude (Sonnet 5.6) | 16 | `v16` | Preview picture changed to the owner's wallhaven link |
-| 2026-12-27 | Claude (Sonnet 5.6) | 17 | `v17` | Preview picture is the owner's preview.jpg from the repo |
-| 2026-12-27 | Claude (Sonnet 5.6) | 17 | `keep-old-builds` | CI keeps the last 10 builds (fixes repeated digest error) |
+| 2026-12-26 | Claude (Sonnet 5.6) | 12-14 | PR #5-#7 | AI retry; new prompt, same source; source labels, Ask AI, popups, gamma/shadows |
+| 2026-12-26/27 | Claude (Sonnet 5.6) | 15-17 | PR #8-#10 | AI filters auto-save; preview picture now from the repo |
+| 2026-12-27 | Claude (Sonnet 5.6) | 17 | PR #11 | CI keeps the last 10 builds (fixes repeated digest error) |
