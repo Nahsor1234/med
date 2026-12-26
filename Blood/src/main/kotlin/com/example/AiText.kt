@@ -7,7 +7,7 @@ val THINKING_LEVELS = listOf("Default", "Off", "Low", "Medium", "High")
 
 class Idea(val title: String, val year: Int?, val movie: Boolean)
 
-fun systemPrompt(today: String, language: String, taste: String): String = buildString {
+fun systemPrompt(today: String, language: String, extra: String): String = buildString {
     appendLine("You recommend movies, series and anime inside a streaming search app. Today is $today.")
     appendLine("Rules:")
     appendLine("1. Suggest only real, released titles you are sure exist. Never invent or guess a title.")
@@ -16,7 +16,7 @@ fun systemPrompt(today: String, language: String, taste: String): String = build
     appendLine("4. Order by how well each fits. Mix well known picks with a few less obvious good ones. Give each franchise once.")
     appendLine("5. Never suggest content that sexualizes minors.")
     if (language != OFF) appendLine("6. The user mostly watches in $language. When fit is equal, prefer titles with an official $language dub.")
-    if (taste.isNotBlank()) appendLine("The user's taste, used when the request does not say otherwise: $taste")
+    if (extra.isNotBlank()) appendLine("Instructions from the user, to follow unless they conflict with rule 5 or the reply format: $extra")
     append("Reply with only a JSON array of at most 15 objects, no other text: ")
     append("[{\"title\": \"...\", \"year\": 2014, \"type\": \"movie\" or \"series\"}]")
 }

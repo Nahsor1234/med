@@ -26,9 +26,10 @@ import com.lagradost.cloudstream3.newTvSeriesLoadResponse
 import com.lagradost.cloudstream3.newTvSeriesSearchResponse
 import com.lagradost.cloudstream3.plugins.CloudstreamPlugin
 import com.lagradost.cloudstream3.plugins.Plugin
+import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.ExtractorLink
+import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -51,6 +52,8 @@ class BloodPlugin : Plugin() {
         val store = Store(context.applicationContext)
         BloodLog.verbose = store.verbose
         VideoFilter.start(context, store)
+        removeOldName(context.applicationContext)
+        pinBlood(store.pinTop)
         registerMainAPI(BloodProvider(store))
         // Gear button on the extension
         openSettings = { showMenu(it, store) }
@@ -59,6 +62,35 @@ class BloodPlugin : Plugin() {
 
     override fun beforeUnload() {
         VideoFilter.stop()
+    }
+}
+
+// Name used before version 9. An old install can leave it in the app's saved lists.
+const val OLD_NAME = "Strict Search"
+
+private fun removeOldName(context: Context) {
+    try {
+        val selected = DataStoreHelper.searchPreferenceProviders
+        if (OLD_NAME in selected) DataStoreHelper.searchPreferenceProviders = selected - OLD_NAME
+        val pinned = DataStoreHelper.pinnedProviders
+        if (OLD_NAME in pinned) DataStoreHelper.pinnedProviders = pinned.filter { it != OLD_NAME }.toTypedArray()
+        val prefs = context.getSharedPreferences("blood", Context.MODE_PRIVATE)
+        prefs.getStringSet("previous_providers", null)?.takeIf { OLD_NAME in it }?.let {
+            prefs.edit().putStringSet("previous_providers", it - OLD_NAME).apply()
+        }
+    } catch (e: Throwable) {
+        BloodLog.add("Cannot remove the old name: ${e.javaClass.simpleName}")
+    }
+}
+
+/** Grouped search results show pinned providers first; the last pinned one is on top. */
+fun pinBlood(on: Boolean) {
+    try {
+        val pinned = DataStoreHelper.pinnedProviders.toList()
+        val wanted = pinned.filter { it != "Blood" } + if (on) listOf("Blood") else emptyList()
+        if (wanted != pinned) DataStoreHelper.pinnedProviders = wanted.toTypedArray()
+    } catch (e: Throwable) {
+        BloodLog.add("Cannot pin Blood: ${e.javaClass.simpleName}")
     }
 }
 
@@ -80,28 +112,51 @@ class BloodProvider(private val store: Store) : MainAPI() {
         setOf(TvType.Movie, TvType.TvSeries, TvType.Anime, TvType.AnimeMovie, TvType.OVA)
 
     override val hasMainPage = true
-    override val mainPage = mainPageOf(
-        "cinemeta|movie|movie/top" to "Trending Movies",
-        "cinemeta|series|series/top" to "Trending Series",
-        "kitsu|series|anime/kitsu-anime-airing" to "Airing Anime",
-        "cinemeta|movie|movie/top/genre=Comedy" to "Guaranteed Laughs",
-        "cinemeta|movie|movie/top/genre=Action" to "Action",
-        "cinemeta|movie|movie/top/genre=Romance" to "Romance",
-        "cinemeta|movie|movie/top/genre=Horror" to "Horror"
-    )
+    // Read each time, so new topics appear without a restart
+    override val mainPage
+        get() = mainPageOf(
+            *(listOf(
+                "cinemeta|movie|movie/top" to "Trending Movies",
+                "cinemeta|series|series/top" to "Trending Series",
+                "kitsu|series|anime/kitsu-anime-airing" to "Airing Anime"
+            ) + store.topics.map { "ai|${it.name}" to it.name } + listOf(
+                "cinemeta|movie|movie/top/genre=Comedy" to "Guaranteed Laughs",
+                "cinemeta|movie|movie/top/genre=Action" to "Action",
+                "cinemeta|movie|movie/top/genre=Romance" to "Romance",
+                "cinemeta|movie|movie/top/genre=Horror" to "Horror"
+            )).toTypedArray()
+        )
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
+        if (request.data.startsWith("ai|")) return topicRow(request.name, request.data.removePrefix("ai|"))
         val (source, type, path) = request.data.split("|", limit = 3)
         val cards = Database.row(source, type, path).map { databaseCard(it) }
         BloodLog.add("HOME ${request.name}: ${cards.size} titles")
         return newHomePageResponse(request.name, cards, false)
     }
 
+    /** Never waits for the AI: saved titles now, new ones in the background. */
+    private fun topicRow(row: String, name: String): HomePageResponse {
+        val topic = store.topics.firstOrNull { it.name == name }
+            ?: return newHomePageResponse(row, emptyList<SearchResponse>(), false)
+        val cards = store.picks(topic)?.entries?.map { databaseCard(it) }.orEmpty()
+        HomeTopics.refresh(store, topic)
+        BloodLog.add("HOME $row: ${cards.size} saved titles")
+        if (cards.isNotEmpty()) return newHomePageResponse(row, cards, false)
+        val text = when {
+            !HomeTopics.ready(store) -> "Set up AI search first"
+            HomeTopics.hasFailed(topic) -> "AI failed, see Blood logs"
+            else -> "Loading AI picks\u2026"
+        }
+        val card = newMovieSearchResponse(text, "$mainUrl/wait/${name.hashCode()}", TvType.Movie) {}
+        return newHomePageResponse(row, listOf(card), false)
+    }
+
     private fun providers(): List<MainAPI> {
         // Copy under the list's own lock
         val all = APIHolder.allProviders.withLock { APIHolder.allProviders.toList() }
         val off = store.disabled
-        return all.filter { it !== this && it.name != "Strict" + " Search" && it.name !in off }
+        return all.filter { it !== this && it.name != OLD_NAME && it.name !in off }
     }
 
     // null = failed or too slow (already logged)
@@ -179,34 +234,14 @@ class BloodProvider(private val store: Store) : MainAPI() {
     private suspend fun aiSearch(request: String): List<SearchResponse> {
         if (request.isBlank()) return emptyList()
         BloodLog.add("AI SEARCH '$request' with ${store.aiProvider}")
-        val limit = Semaphore(5)
-        var ideas: List<Idea> = emptyList()
-        val entries = coroutineScope {
-            val lookups = HashMap<String, Deferred<Entry?>>()
-            fun lookUp(idea: Idea) = synchronized(lookups) {
-                lookups.getOrPut("${idea.title.lowercase()}|${idea.year}|${idea.movie}") {
-                    async(Dispatchers.IO) { limit.withPermit { withTimeoutOrNull(10_000) { Database.lookup(idea) } } }
-                }
-            }
-            val partial = StringBuilder()
-            ideas = try {
-                Ai.suggest(store, request) { piece ->
-                    partial.append(piece)
-                    if ('}' in piece) parseIdeas(partial.toString()).forEach { lookUp(it) }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                BloodLog.error("AI", e)
-                throw ErrorLoadingException("AI: ${e.message?.take(150)}")
-            }
-            ideas.map { lookUp(it) }.awaitAll()
-        }.filterNotNull().distinctBy { "${it.source}/${it.id}" }
-        val found = entries.map { normalize(it.name) }.toSet()
-        val missing = ideas.map { it.title }.filter { normalize(it) !in found }
-        if (missing.isNotEmpty()) BloodLog.add("AI not shown under this name: ${missing.joinToString(" | ")}")
-        BloodLog.add("DONE AI: ${ideas.size} suggested, ${entries.size} found in the database")
-        return entries.map { databaseCard(it) }
+        return try {
+            recommend(store, request, SEARCH, store.aiTaste).map { databaseCard(it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            BloodLog.error("AI", e)
+            throw ErrorLoadingException("AI: ${e.message?.take(150)}")
+        }
     }
 
     private fun databaseCard(entry: Entry): SearchResponse {
@@ -327,6 +362,7 @@ class BloodProvider(private val store: Store) : MainAPI() {
     // ---- load: combine the title pages ----
 
     override suspend fun load(url: String): LoadResponse? {
+        if (url.startsWith("$mainUrl/wait/")) throw ErrorLoadingException("Not ready yet, open Home again in a moment")
         if (url.startsWith("$mainUrl/db/")) return loadFromDatabase(url)
         val title = store.title(url) ?: throw ErrorLoadingException("Search for this title again")
         val apis = providers().associateBy { it.name }
@@ -445,7 +481,7 @@ class BloodProvider(private val store: Store) : MainAPI() {
         callback: (ExtractorLink) -> Unit
     ): Boolean {
         val active = providers()
-        val collector = Collector(store.language, store.onlyLanguage, callback)
+        val collector = Collector(store.language, store.onlyLanguage, callback, store.perProvider)
         // Fast, working providers go first
         val ordered = active.sortedBy { if (store.status(it.name)?.startsWith(OK) == true) 0 else 1 }
         val limit = Semaphore(store.concurrency)
@@ -504,6 +540,7 @@ class BloodProvider(private val store: Store) : MainAPI() {
         collector: Collector<ExtractorLink>
     ) {
         var count = 0
+        var hidden = 0
         val started = System.currentTimeMillis()
         guarded(api.name, "sources", 40_000) {
             api.loadLinks(data, isCasting, subtitleCallback) { link ->
@@ -520,10 +557,15 @@ class BloodProvider(private val store: Store) : MainAPI() {
                 BloodLog.debug {
                     "LINK detail ${api.name}: ${link.name} | type ${link.type} | headers ${link.headers.keys.joinToString()}"
                 }
-                collector.add(api.name, link.url.ifEmpty { link.name }, label(link, api.name, found), found)
+                val torrent = link.type == ExtractorLinkType.MAGNET || link.type == ExtractorLinkType.TORRENT
+                if (isHidden(link.name, link.quality, torrent, store.minQuality, store.hideCam, store.hideTorrents)) {
+                    hidden++
+                } else {
+                    collector.add(api.name, link.url.ifEmpty { link.name }, label(link, api.name, found), found)
+                }
             }
         }
-        BloodLog.add("${api.name}: sources $count in ${System.currentTimeMillis() - started} ms")
+        BloodLog.add("${api.name}: sources $count, $hidden hidden by filters, in ${System.currentTimeMillis() - started} ms")
     }
 
     // Only plain links are renamed; special kinds (DRM, playlist) stay untouched
