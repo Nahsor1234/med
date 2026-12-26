@@ -144,3 +144,4 @@ Facts from CloudStream v4.9.1 source:
 | 2026-12-26 | Claude (Sonnet 5.6) | 14 | `v14` | Source labels, Ask AI, popups, anime preview, gamma/shadows/highlights |
 | 2026-12-26 | Claude (Sonnet 5.6) | 15 | `v15` | Preview picture URL, AI filters auto-save. Note: a publish removes the old .cs3, so a phone with a stale list gets a digest error until it reloads |
 | 2026-12-26 | Claude (Sonnet 5.6) | 16 | `v16` | Preview picture changed to the owner's wallhaven link |
+| 2026-12-27 | Claude (Sonnet 5.6) | 17 | `v17` | Preview picture is the owner's preview.jpg from the repo |
