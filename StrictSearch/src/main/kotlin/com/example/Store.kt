@@ -7,7 +7,12 @@ import org.json.JSONObject
 const val OFF = "Off"
 
 data class Source(val api: String, val url: String, val name: String)
-data class Title(val name: String, val year: Int?, val sources: List<Source>)
+data class Title(val name: String, val year: Int?, val movie: Boolean, val sources: List<Source>)
+
+// Last search result of a provider
+const val OK = "Working"
+const val FAILED = "Failed"
+const val SLOW = "Too slow"
 
 /** Settings, and which provider pages belong to each merged card. */
 class Store(context: Context) {
@@ -26,6 +31,15 @@ class Store(context: Context) {
         get() = settings.getStringSet("disabled", null)?.toSet() ?: emptySet()
         set(value) = settings.edit().putStringSet("disabled", value).apply()
 
+    /** Seconds before search shows what it has. */
+    var waitSeconds: Int
+        get() = settings.getInt("wait_seconds", 5)
+        set(value) = settings.edit().putInt("wait_seconds", value).apply()
+
+    private val statuses = context.getSharedPreferences("strict_search_status", Context.MODE_PRIVATE)
+    fun status(api: String): String? = statuses.getString(api, null)
+    fun setStatus(api: String, value: String) = statuses.edit().putString(api, value).apply()
+
     @Synchronized
     fun title(key: String): Title? {
         val json = titles.getString(key, null) ?: return null
@@ -34,6 +48,7 @@ class Store(context: Context) {
         return Title(
             o.getString("n"),
             if (o.has("y")) o.getInt("y") else null,
+            o.optBoolean("m"),
             List(list.length()) {
                 val s = list.getJSONObject(it)
                 Source(s.getString("a"), s.getString("u"), s.getString("n"))
@@ -44,11 +59,12 @@ class Store(context: Context) {
     @Synchronized
     fun save(key: String, title: Title) {
         // Keep earlier sources, in case a provider was slow this time
-        val old = title(key)?.sources ?: emptyList()
+        val previous = title(key)
+        val old = previous?.sources ?: emptyList()
         val sources = (title.sources + old).distinctBy { it.api to it.url }.take(40)
         val list = JSONArray()
         sources.forEach { list.put(JSONObject().put("a", it.api).put("u", it.url).put("n", it.name)) }
-        val o = JSONObject().put("n", title.name).put("s", list).put("t", System.currentTimeMillis())
+        val o = JSONObject().put("n", title.name).put("m", if (title.sources.size < old.size) previous!!.movie else title.movie).put("s", list).put("t", System.currentTimeMillis())
         title.year?.let { o.put("y", it) }
 
         val edit = titles.edit().putString(key, o.toString())

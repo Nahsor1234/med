@@ -25,6 +25,12 @@ import com.lagradost.cloudstream3.plugins.Plugin
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import java.util.Collections
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -38,13 +44,14 @@ class StrictSearchPlugin : Plugin() {
         val store = Store(context.applicationContext)
         registerMainAPI(StrictSearchProvider(store))
         // Gear button on the extension
-        openSettings = { showSettings(it, store) }
+        openSettings = { showMenu(it, store) }
         StrictLog.add("Strict Search loaded")
     }
 }
 
-private const val MOVIE = "movie"
-private const val SERIES = "series"
+private val MOVIE_TYPES = setOf(TvType.Movie, TvType.AnimeMovie, TvType.Documentary)
+private val MERGED_TYPES = MOVIE_TYPES +
+    setOf(null, TvType.TvSeries, TvType.Anime, TvType.OVA, TvType.Cartoon, TvType.AsianDrama)
 
 private class Found(val api: String, val result: SearchResponse, val clean: CleanTitle, val year: Int?)
 private class Loaded(val source: Source, val response: LoadResponse)
@@ -86,58 +93,83 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
 
     // ---- search: one card per title ----
 
+    // Outlives search(), so slow providers can still add their sources
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override suspend fun search(query: String): List<SearchResponse>? {
         val wanted = normalize(query)
         if (wanted.isBlank()) return emptyList()
         val others = providers()
-        StrictLog.add("SEARCH '$query' (matching '$wanted') in ${others.size} providers")
+        val wait = store.waitSeconds
+        StrictLog.add("SEARCH '$query' in ${others.size} providers, waiting $wait s")
 
-        val found = coroutineScope {
-            others.map { api -> async { searchOne(api, query, wanted) } }.awaitAll()
-        }.flatten()
-
-        // Live, torrent and similar results are not merged
-        val (mergeable, others2) = found.partition { kindOf(it.result.type) != null }
-        val cards = mergeable
-            .groupBy { kindOf(it.result.type)!! to normalize(it.clean.title) }
-            .flatMap { (key, group) ->
-                // Different years are different titles (remakes)
-                val years = group.mapNotNull { it.year }.distinct()
-                if (years.size < 2) listOf(card(key.first, key.second, group, years.firstOrNull()))
-                else group.groupBy { it.year }.map { (year, same) ->
-                    card(key.first, "${key.second} ${year ?: ""}".trim(), same, year)
+        val lock = Any()
+        val early = ArrayList<Found>()
+        var closed = false
+        val jobs = others.map { api ->
+            background.launch {
+                val found = searchOne(api, query, wanted)
+                val late = synchronized(lock) {
+                    if (!closed) early.addAll(found)
+                    closed
+                }
+                if (late && found.isNotEmpty()) {
+                    cardsOf(found)
+                    StrictLog.add("${api.name}: added late, open the title to use its sources")
                 }
             }
-        val results = (cards + others2.map { it.result })
-            .sortedBy { if (normalize(cleanTitle(it.name).title) == wanted) 0 else 1 }
+        }
+        withTimeoutOrNull(wait * 1000L) { jobs.joinAll() }
+        // Nothing yet: keep waiting for the first match
+        while (synchronized(lock) { early.isEmpty() } && jobs.any { it.isActive }) delay(200)
+        val found = synchronized(lock) {
+            closed = true
+            early.toList()
+        }
 
-        StrictLog.add("DONE '$query': ${found.size} matches shown as ${results.size} cards")
+        val results = cardsOf(found)
+            .sortedBy { if (normalize(cleanTitle(it.name).title) == wanted) 0 else 1 }
+        val pending = jobs.count { it.isActive }
+        StrictLog.add("DONE '$query': ${found.size} matches as ${results.size} cards, $pending still searching")
         return results
+    }
+
+    /** Groups results by title and remembers the provider pages of each card. */
+    private fun cardsOf(found: List<Found>): List<SearchResponse> {
+        // Live, torrent and similar results are not merged
+        val (mergeable, rest) = found.partition { it.result.type in MERGED_TYPES }
+        val cards = mergeable
+            .groupBy { normalize(it.clean.title) }
+            .flatMap { (title, group) ->
+                // Different years are different titles (remakes)
+                val years = group.mapNotNull { it.year }.distinct()
+                if (years.size < 2) listOf(card(title, group, years.firstOrNull()))
+                else group.groupBy { it.year }.map { (year, same) ->
+                    card("$title ${year ?: ""}".trim(), same, year)
+                }
+            }
+        return cards + rest.map { it.result }
     }
 
     private suspend fun searchOne(api: MainAPI, query: String, wanted: String): List<Found> {
         val start = System.currentTimeMillis()
         // Paged search (as the app calls it) also covers providers with only the old one
         val all = guarded(api.name, "search", 15_000) { api.search(query, 1)?.items ?: emptyList() }
-            ?: return emptyList()
+        val time = System.currentTimeMillis() - start
+        if (all == null) {
+            store.setStatus(api.name, if (time >= 15_000) SLOW else FAILED)
+            return emptyList()
+        }
         // Whole words only: "ran" does not match "ranma"
         val (kept, removed) = all.partition { " ${normalize(it.name)} ".contains(" $wanted ") }
         val examples = if (removed.isEmpty()) "" else
             ", removed e.g. " + removed.take(3).joinToString(" | ") { it.name }
-        StrictLog.add(
-            "${api.name}: got ${all.size}, kept ${kept.size}, " +
-                "${System.currentTimeMillis() - start} ms$examples"
-        )
+        StrictLog.add("${api.name}: got ${all.size}, kept ${kept.size}, $time ms$examples")
+        store.setStatus(api.name, "$OK, ${time / 1000}.${time % 1000 / 100} s")
         return kept.map {
             val clean = cleanTitle(it.name)
             Found(api.name, it, clean, yearOf(it) ?: clean.year)
         }
-    }
-
-    private fun kindOf(type: TvType?): String? = when (type) {
-        TvType.Movie, TvType.AnimeMovie, TvType.Documentary -> MOVIE
-        null, TvType.TvSeries, TvType.Anime, TvType.OVA, TvType.Cartoon, TvType.AsianDrama -> SERIES
-        else -> null
     }
 
     private fun yearOf(result: SearchResponse): Int? = when (result) {
@@ -147,14 +179,16 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
         else -> null
     }
 
-    private fun card(kind: String, key: String, group: List<Found>, year: Int?): SearchResponse {
+    private fun card(key: String, group: List<Found>, year: Int?): SearchResponse {
         // Stable per title, so watch progress stays with the card
-        val url = "$mainUrl/$kind/${key.replace(' ', '-')}"
+        val url = "$mainUrl/title/${key.replace(' ', '-')}"
         val title = group.map { it.clean.title }.minByOrNull { it.length }!!
         val poster = group.firstOrNull { !it.result.posterUrl.isNullOrBlank() }?.result
-        store.save(url, Title(title, year, group.map { Source(it.api, it.result.url, it.result.name) }))
+        // Providers often mislabel the type, so the majority decides
+        val movie = group.count { it.result.type in MOVIE_TYPES } * 2 > group.size
+        store.save(url, Title(title, year, movie, group.map { Source(it.api, it.result.url, it.result.name) }))
 
-        return if (kind == MOVIE) newMovieSearchResponse(title, url, TvType.Movie) {
+        return if (movie) newMovieSearchResponse(title, url, TvType.Movie) {
             posterUrl = poster?.posterUrl
             posterHeaders = poster?.posterHeaders
             this.year = year
@@ -193,11 +227,10 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
 
         val movies = same.filter { it.response is MovieLoadResponse || it.response is LiveStreamLoadResponse }
         val series = same.filter { it.response is TvSeriesLoadResponse || it.response is AnimeLoadResponse }
-        val wantsMovie = url.startsWith("$mainUrl/$MOVIE/")
         StrictLog.add("OPEN '${title.name}': ${movies.size} movie pages, ${series.size} series pages")
 
         return when {
-            movies.isNotEmpty() && (wantsMovie || series.isEmpty()) -> movie(url, title.name, year, movies)
+            movies.isNotEmpty() && (title.movie || series.isEmpty()) -> movie(url, title.name, year, movies)
             series.isNotEmpty() -> show(url, title.name, year, series)
             else -> throw ErrorLoadingException("No provider could open this, see Strict Search logs")
         }
@@ -309,7 +342,7 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
                             if (seen.add(link.url.ifEmpty { link.name })) {
                                 count++
                                 val found = languagesOf(link.name, titleHint)
-                                val labelled = label(link, found)
+                                val labelled = label(link, api.name, found)
                                 if (wanted in found) {
                                     synchronized(lock) { preferred++ }
                                     send(labelled)
@@ -330,13 +363,14 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
         return sent > 0
     }
 
-    // Only plain links are copied; special kinds (DRM, playlist) stay untouched
+    // Only plain links are renamed; special kinds (DRM, playlist) stay untouched
     @Suppress("DEPRECATION")
-    private fun label(link: ExtractorLink, languages: Set<String>): ExtractorLink {
-        if (languages.isEmpty() || link.javaClass != ExtractorLink::class.java) return link
+    private fun label(link: ExtractorLink, provider: String, languages: Set<String>): ExtractorLink {
+        if (link.javaClass != ExtractorLink::class.java) return link
+        val language = if (languages.isEmpty()) "" else "[${languages.joinToString("+")}] "
         return ExtractorLink(
             source = link.source,
-            name = "[${languages.joinToString("+")}] ${link.name}",
+            name = "$provider · $language${link.name}",
             url = link.url,
             referer = link.referer,
             quality = link.quality,
