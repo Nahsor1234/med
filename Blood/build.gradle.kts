@@ -1,4 +1,4 @@
-version = 15
+version = 16
 
 dependencies {
     // Provided by the CloudStream app at runtime

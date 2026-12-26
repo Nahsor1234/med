@@ -143,3 +143,4 @@ Facts from CloudStream v4.9.1 source:
 | 2026-12-26 | Claude (Sonnet 5.6) | 13 | `v13` | New prompt, white AI logs, same source for next episode (`SameSource.kt`) |
 | 2026-12-26 | Claude (Sonnet 5.6) | 14 | `v14` | Source labels, Ask AI, popups, anime preview, gamma/shadows/highlights |
 | 2026-12-26 | Claude (Sonnet 5.6) | 15 | `v15` | Preview picture URL, AI filters auto-save. Note: a publish removes the old .cs3, so a phone with a stale list gets a digest error until it reloads |
+| 2026-12-26 | Claude (Sonnet 5.6) | 16 | `v16` | Preview picture changed to the owner's wallhaven link |
