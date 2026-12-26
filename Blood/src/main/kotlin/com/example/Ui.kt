@@ -3,6 +3,9 @@ package com.example
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.widget.ScrollView
+import android.view.Window
+import android.app.Dialog
 import java.util.Locale
 import java.util.Date
 import java.text.SimpleDateFormat
@@ -35,7 +38,7 @@ import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 
 private const val NAME = "Blood"
-const val VERSION = 18
+const val VERSION = 19
 private const val PREVIOUS = "previous_providers"
 
 internal fun toast(context: Context, message: String) =
@@ -128,57 +131,115 @@ private fun Context.hero(store: Store, names: List<String>, onlyHere: Boolean, o
     setOnClickListener { open() }
 }
 
+private val TABS = listOf("Search" to Icon.SEARCH, "Home" to Icon.HOME, "Playback" to Icon.PALETTE, "More" to Icon.LOGS)
+
+private var lastTab = 0
+
 fun showMenu(context: Context, store: Store) {
+    val dialog = Dialog(context)
+    dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
     val content = context.column()
+    val scroll = ScrollView(context).apply { addView(content) }
+    val bar = LinearLayout(context)
+    var tab = lastTab
+    var homeChanged = false
+
     fun refresh() {
         content.removeAllViews()
-        val names = allProviderNames()
-        val onlyHere = selectedProviders() == listOf(NAME)
-        content.addSpaced(context.hero(store, names, onlyHere) { showProviders(context, store) { refresh() } }, 0)
-
-        val aiReady = store.aiValue("key").isNotBlank()
-        content.group("Search", listOf(
-            context.item(
-                "Search screen", if (onlyHere) "Only Blood. Tap to restore" else "Tap to use only Blood",
-                if (onlyHere) GREEN else AMBER, Icon.SEARCH
-            ) { toggleOnlyHere(context); refresh() },
-            context.item("Blood on top", if (store.pinTop) "Pinned above other results" else "Not pinned", GREY, Icon.PIN) {
-                store.pinTop = !store.pinTop
-                pinBlood(store.pinTop)
-                refresh()
-            },
-            context.item("Providers", "${names.count { it !in store.disabled }} of ${names.size} on", GREY, Icon.PROVIDERS) {
-                showProviders(context, store) { refresh() }
-            },
-            context.item(
-                "AI search", if (aiReady) "${store.aiProvider}: type ai: in search" else "Not set up",
-                if (aiReady) GREEN else AMBER, Icon.AI
-            ) { showAi(context, store) { refresh() } }
-        ))
-        content.group("Home", listOf(
-            context.item("Home rows", "${store.rows.size} rows: add, remove, reorder", GREY, Icon.HOME) {
-                showHomeRows(context, store) { refresh() }
+        when (tab) {
+            0 -> searchTab(context, store, content) { refresh() }
+            1 -> homeRows(context, store, content, { homeChanged = true }) { refresh() }
+            2 -> playbackTab(context, store, content) { refresh() }
+            else -> moreTab(context, store, content) { refresh() }
+        }
+        bar.removeAllViews()
+        TABS.forEachIndexed { index, (name, icon) ->
+            val chosen = index == tab
+            val color = if (chosen) WHITE else GREY
+            val button = context.column().apply {
+                gravity = Gravity.CENTER
+                background = context.rounded(if (chosen) ACCENT else CARD, 16)
+                setPadding(0, context.dp(8), 0, context.dp(8))
+                addView(context.iconView(icon, color), LinearLayout.LayoutParams(context.dp(22), context.dp(22)))
+                addView(context.label(name, 12f, color, chosen).apply { gravity = Gravity.CENTER })
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    if (tab != index) {
+                        tab = index
+                        lastTab = index
+                        refresh()
+                        scroll.scrollTo(0, 0)
+                    }
+                }
             }
-        ))
-        content.group("Playback", listOf(
-            context.item("Filters", filterSummary(store), GREY, Icon.FILTERS) { showFilters(context, store) { refresh() } },
-            context.item(
-                "Video filter", store.look.name,
-                GREY, Icon.PALETTE
-            ) { showFilter(context, store) { refresh() } },
-            context.item("Providers at once", "${store.concurrency} while finding sources", GREY, Icon.BOLT) {
-                showConcurrency(context, store) { refresh() }
-            }
-        ))
-        content.group("Advanced", listOf(
-            context.item("Backup search wait", "${store.waitSeconds} seconds", GREY, Icon.CLOCK) {
-                showWait(context, store) { refresh() }
-            },
-            context.item("Logs", "Live, with filters, copy and save", GREY, Icon.LOGS) { showLogs(context, store) }
-        ))
+            bar.addView(button, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = context.dp(4) })
+        }
     }
+
+    val panel = context.pagePanel()
+    val top = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+    top.addView(context.label(NAME, 22f, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
+    top.addView(context.iconButton("\u2715", "Close") { dialog.dismiss() })
+    panel.addView(top)
+    panel.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = context.dp(8) })
+    panel.addSpaced(bar, 10)
     refresh()
-    screen(context, "Blood", content, listOf(Action("Close") { it.dismiss() }))
+    dialog.setContentView(panel)
+    dialog.setOnDismissListener { if (homeChanged) reloadHome() }
+    dialog.show()
+    pageSize(context, dialog)
+}
+
+private fun searchTab(context: Context, store: Store, content: LinearLayout, refresh: () -> Unit) {
+    val names = allProviderNames()
+    val onlyHere = selectedProviders() == listOf(NAME)
+    content.addSpaced(context.hero(store, names, onlyHere) { showProviders(context, store) { refresh() } }, 0)
+    content.group("Search screen", listOf(
+        context.switchItem("Only Blood", "Hide other providers' rows", onlyHere, Icon.SEARCH) {
+            toggleOnlyHere(context)
+            refresh()
+        },
+        context.switchItem("Blood on top", "Pin above other results", store.pinTop, Icon.PIN) {
+            store.pinTop = !store.pinTop
+            pinBlood(store.pinTop)
+            refresh()
+        }
+    ))
+    val aiReady = store.aiValue("key").isNotBlank()
+    content.group("Sources of results", listOf(
+        context.item("Providers", "${names.count { it !in store.disabled }} of ${names.size} on", GREY, Icon.PROVIDERS) {
+            showProviders(context, store) { refresh() }
+        },
+        context.item(
+            "AI search", if (aiReady) "${store.aiProvider}: type ai: in search" else "Not set up",
+            if (aiReady) GREEN else AMBER, Icon.AI
+        ) { showAi(context, store) { refresh() } }
+    ))
+}
+
+private fun playbackTab(context: Context, store: Store, content: LinearLayout, refresh: () -> Unit) {
+    content.group("Which links play", listOf(
+        context.item("Source rules", filterSummary(store), GREY, Icon.FILTERS) { showFilters(context, store) { refresh() } }
+    ))
+    content.group("Picture", listOf(
+        context.item("Video filter", store.look.name, GREY, Icon.PALETTE) { showFilter(context, store) { refresh() } }
+    ))
+}
+
+private fun moreTab(context: Context, store: Store, content: LinearLayout, refresh: () -> Unit) {
+    content.group("Speed", listOf(
+        context.item("Providers at once", "${store.concurrency} while finding sources", GREY, Icon.BOLT) {
+            showConcurrency(context, store) { refresh() }
+        },
+        context.item("Backup search wait", "${store.waitSeconds} seconds", GREY, Icon.CLOCK) {
+            showWait(context, store) { refresh() }
+        }
+    ))
+    content.group("Help", listOf(
+        context.item("Logs", "Live, with filters, copy and save", GREY, Icon.LOGS) { showLogs(context, store) }
+    ))
+    content.addSpaced(context.label("$NAME version $VERSION", 12.5f, GREY), 16)
 }
 
 private fun showFilters(context: Context, store: Store, saved: () -> Unit) {
@@ -195,11 +256,11 @@ private fun showFilters(context: Context, store: Store, saved: () -> Unit) {
                     build()
                 }
             },
-            context.item("Camera copies", if (store.hideCam) "Hidden" else "Shown") {
+            context.switchItem("Hide camera copies", "Recorded in cinemas", store.hideCam) {
                 store.hideCam = !store.hideCam
                 build()
             },
-            context.item("Torrent links", if (store.hideTorrents) "Hidden" else "Shown") {
+            context.switchItem("Hide torrent links", "Only direct streams are shown", store.hideTorrents) {
                 store.hideTorrents = !store.hideTorrents
                 build()
             },
@@ -213,10 +274,7 @@ private fun showFilters(context: Context, store: Store, saved: () -> Unit) {
         content.addSpaced(context.label("Links whose quality is unknown are always shown.", 12.5f, GREY), 12)
     }
     build()
-    screen(context, "Filters", content, listOf(Action("Done", true) {
-        it.dismiss()
-        saved()
-    }))
+    screen(context, "Source rules", content, emptyList()).setOnDismissListener { saved() }
 }
 
 internal fun reloadHome() {
@@ -241,6 +299,7 @@ private fun showAi(context: Context, store: Store, saved: () -> Unit) {
     lateinit var model: EditText
     lateinit var taste: EditText
     var url: EditText? = null
+    var advanced = false
     fun keep() {
         store.setAiValue("key", key.text.toString())
         store.setAiValue("model", model.text.toString())
@@ -293,6 +352,19 @@ private fun showAi(context: Context, store: Store, saved: () -> Unit) {
                 }
             }
         }))
+        content.section("Your instructions for search (optional)")
+        taste = context.input(store.aiTaste, "e.g. I like romance and comedy anime, no horror", lines = 4)
+        content.addSpaced(taste)
+        content.group(null, listOf(context.item("Advanced", if (advanced) "Tap to hide" else "Thinking level and a test") {
+            keep()
+            advanced = !advanced
+            build()
+        }))
+        content.addSpaced(context.label(
+            "Then search: ai: romantic school anime like Toradora\nYour request and instructions are sent to the provider you choose.",
+            12.5f, GREY
+        ), 12)
+        if (!advanced) return
         content.group("Thinking (for this model)", listOf(SEARCH to "For AI search", HOME to "For Home topics").map { (use, text) ->
             context.item(text, store.thinking(use)) {
                 keep()
@@ -302,9 +374,6 @@ private fun showAi(context: Context, store: Store, saved: () -> Unit) {
                 }
             }
         })
-        content.section("Your instructions for search (optional)")
-        taste = context.input(store.aiTaste, "e.g. I like romance and comedy anime, no horror", lines = 4)
-        content.addSpaced(taste)
         content.section("Try it")
         val question = context.input("", "3 popular space movies")
         content.addSpaced(question)
@@ -349,14 +418,9 @@ private fun showAi(context: Context, store: Store, saved: () -> Unit) {
             }
         }))
         content.addSpaced(answer)
-        content.addSpaced(context.label(
-            "Then search: ai: romantic school anime like Toradora\nYour request and instructions are sent to the provider you choose.",
-            12.5f, GREY
-        ), 12)
     }
     build()
     screen(context, "AI search", content, listOf(
-        Action("Cancel") { it.dismiss() },
         Action("Save", true) {
             keep()
             it.dismiss()
@@ -378,6 +442,9 @@ private fun showProviders(context: Context, store: Store, saved: () -> Unit) {
         val box = CheckBox(context).apply {
             isChecked = name !in store.disabled
             buttonTintList = ColorStateList.valueOf(ACCENT)
+            setOnCheckedChangeListener { _, on ->
+                store.disabled = if (on) store.disabled - name else store.disabled + name
+            }
         }
         val text = context.column().apply {
             addView(context.label(name, 15f))
@@ -396,16 +463,11 @@ private fun showProviders(context: Context, store: Store, saved: () -> Unit) {
     }
     screen(context, "Providers to search", content, listOf(
         Action("All") { boxes.forEach { it.second.isChecked = true } },
-        Action("None") { boxes.forEach { it.second.isChecked = false } },
-        Action("Cancel") { it.dismiss() },
-        Action("Save", true) { dialog ->
-            val off = boxes.filter { !it.second.isChecked }.map { it.first }.toSet()
-            store.disabled = off
-            BloodLog.add("Providers turned off: ${off.joinToString().ifEmpty { "none" }}")
-            dialog.dismiss()
-            saved()
-        }
-    ))
+        Action("None") { boxes.forEach { it.second.isChecked = false } }
+    )).setOnDismissListener {
+        BloodLog.add("Providers turned off: ${store.disabled.joinToString().ifEmpty { "none" }}")
+        saved()
+    }
 }
 
 private fun showLanguage(context: Context, store: Store, saved: () -> Unit) {
@@ -576,7 +638,6 @@ private fun showLogs(context: Context, store: Store) {
             render()
         },
         Action("Save file") { saveLog(context, store) },
-        Action("Close") { it.dismiss() },
         Action("Copy", true) {
             val report = diagnostics(context, store) + "\n\nFilter: $filter\n" +
                 newest(BloodLog.entries(filter, search.text.toString()).joinToString("\n"), 100_000)

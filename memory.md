@@ -153,3 +153,4 @@ Facts from CloudStream v4.9.1 source:
 | 2026-12-26/27 | Claude (Sonnet 5.6) | 15-17 | PR #8-#10 | AI filters auto-save; preview picture now from the repo |
 | 2026-12-27 | Claude (Sonnet 5.6) | 17 | PR #11 | CI keeps the last 10 builds (fixes repeated digest error) |
 | 2026-12-27 | Claude (Sonnet 5.6) | 18 | `v18` | Speed and cleanup, same behaviour: regexes built once, lighter filter scans, one title write per search, expired pages dropped, log fixes, first tests. jsoup/jackson lines removed |
+| 2026-12-27 | Claude (Sonnet 5.6) | 19 | `v19` | UI and navigation redesign (owner approved): four tabs, back arrow pages, switches, video filter sections. Same colours. Not tested on a phone |
