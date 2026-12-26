@@ -27,6 +27,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.widget.CheckBox
+import android.widget.ImageView
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
@@ -42,20 +45,20 @@ import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 
 private const val NAME = "Strict Search"
-const val VERSION = 7
+const val VERSION = 8
 private const val PREVIOUS = "previous_providers"
 
-// Deep teal theme
-private val BACKGROUND = Color.parseColor("#0B1312")
-private val CARD = Color.parseColor("#15211F")
-private val EDGE = Color.parseColor("#243632")
-private val ACCENT = Color.parseColor("#0F8F7E")
-private val WHITE = Color.parseColor("#ECF6F3")
-private val GREY = Color.parseColor("#8CA6A0")
+// Indigo theme
+private val BACKGROUND = Color.parseColor("#0E0F1A")
+private val CARD = Color.parseColor("#191B2C")
+private val EDGE = Color.parseColor("#2C2F4A")
+private val ACCENT = Color.parseColor("#6D5EF5")
+private val WHITE = Color.parseColor("#EEF0FF")
+private val GREY = Color.parseColor("#9AA0C3")
 private val GREEN = Color.parseColor("#86EFAC")
 private val RED = Color.parseColor("#FB7185")
 private val AMBER = Color.parseColor("#FCD34D")
-private val ACCENT_LIGHT = Color.parseColor("#5EEAD4")
+private val ACCENT_LIGHT = Color.parseColor("#A5B4FC")
 
 private fun Context.dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
@@ -169,6 +172,13 @@ private fun languageText(store: Store) = when {
     else -> "${store.language} first"
 }
 
+private fun currentMatrix(store: Store, preset: Int = store.filterValue("preset", 0)) = filterMatrix(
+    preset.coerceIn(0, FILTERS.lastIndex),
+    store.filterValue("brightness", 0),
+    store.filterValue("contrast", 100),
+    store.filterValue("saturation", 100)
+)
+
 private fun Context.circle(symbol: String) = label(symbol, 18f).apply {
     gravity = Gravity.CENTER
     background = rounded(BACKGROUND, 22)
@@ -198,11 +208,11 @@ private fun LinearLayout.section(name: String) =
 private fun Context.hero(onlyHere: Boolean, providers: String) = column().apply {
     background = GradientDrawable(
         GradientDrawable.Orientation.TL_BR,
-        intArrayOf(ACCENT, Color.parseColor("#0A4F63"))
+        intArrayOf(ACCENT, Color.parseColor("#3B2A8C"))
     ).apply { cornerRadius = dp(20).toFloat() }
     setPadding(dp(18), dp(16), dp(18), dp(16))
     addView(label("One search. Every source.", 17f, bold = true))
-    addView(label(providers, 13f, Color.parseColor("#D3F5EE")))
+    addView(label(providers, 13f, Color.parseColor("#E0E2FF")))
     addView(label(if (onlyHere) "\u25cf  Active on search screen" else "\u25cb  Other rows also show", 12.5f, bold = true).apply {
         setPadding(0, dp(8), 0, 0)
     })
@@ -235,6 +245,9 @@ fun showMenu(context: Context, store: Store) {
         content.addSpaced(context.item("\uD83D\uDDE3", "Source language", languageText(store)) {
             showLanguage(context, store) { refresh() }
         })
+        val preview = FilterPreview(context).apply { show(currentMatrix(store)) }
+        content.addView(preview, LinearLayout.LayoutParams(-1, context.dp(140)).apply { topMargin = context.dp(8) })
+        content.addSpaced(context.label("Filter preview. Drag to compare.", 12f, GREY), 4)
         content.addSpaced(context.item("\uD83C\uDFA8", "Video colour filter",
             FILTERS[store.filterValue("preset", 0).coerceIn(0, FILTERS.lastIndex)]) {
             showFilter(context, store) { refresh() }
@@ -386,14 +399,14 @@ private fun showAi(context: Context, store: Store, saved: () -> Unit) {
 private fun showFilter(context: Context, store: Store, saved: () -> Unit) {
     val content = context.column()
     val preview = FilterPreview(context)
-    fun draw() = preview.show(
-        filterMatrix(
-            store.filterValue("preset", 0).coerceIn(0, FILTERS.lastIndex),
-            store.filterValue("brightness", 0),
-            store.filterValue("contrast", 100),
-            store.filterValue("saturation", 100)
-        )
-    )
+    val picture = samplePicture()
+    val thumbnails = ArrayList<Pair<Int, ImageView>>()
+    fun draw() {
+        preview.show(currentMatrix(store))
+        thumbnails.forEach { (index, view) ->
+            view.colorFilter = currentMatrix(store, index)?.let { ColorMatrixColorFilter(ColorMatrix(it)) }
+        }
+    }
     fun set(name: String, value: Int) {
         store.setFilterValue(name, value)
         VideoFilter.update(store)
@@ -401,15 +414,21 @@ private fun showFilter(context: Context, store: Store, saved: () -> Unit) {
     }
     fun build() {
         content.removeAllViews()
-        draw()
+        thumbnails.clear()
         val preset = store.filterValue("preset", 0)
         FILTERS.withIndex().chunked(3).forEach { row ->
             val line = LinearLayout(context)
             row.forEach { (index, name) ->
-                val chip = context.label(name, 13f, bold = index == preset).apply {
-                    gravity = Gravity.CENTER
-                    background = context.rounded(if (index == preset) ACCENT else CARD, 22)
-                    setPadding(0, context.dp(11), 0, context.dp(11))
+                val image = ImageView(context).apply {
+                    setImageBitmap(picture)
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                }
+                thumbnails.add(index to image)
+                val tile = context.column().apply {
+                    background = context.rounded(if (index == preset) ACCENT else CARD)
+                    setPadding(context.dp(4), context.dp(4), context.dp(4), context.dp(6))
+                    addView(image, LinearLayout.LayoutParams(-1, context.dp(56)))
+                    addView(context.label(name, 11.5f, bold = index == preset).apply { gravity = Gravity.CENTER })
                     isClickable = true
                     isFocusable = true
                     setOnClickListener {
@@ -417,10 +436,11 @@ private fun showFilter(context: Context, store: Store, saved: () -> Unit) {
                         build()
                     }
                 }
-                line.addView(chip, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = context.dp(6) })
+                line.addView(tile, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = context.dp(6) })
             }
             content.addSpaced(line, 6)
         }
+        draw()
         if (preset == 0) {
             content.addSpaced(context.label("Pick a filter to adjust it.", 13f, GREY), 14)
             return
@@ -560,6 +580,7 @@ private fun diagnostics(context: Context, store: Store): String {
         |Language: ${languageText(store)} | at once: ${store.concurrency} | wait: ${store.waitSeconds} s
         |AI: ${store.aiProvider}, model '${store.aiValue("model")}', key ${if (store.aiValue("key").isBlank()) "not set" else "set"}
         |Filter: ${FILTERS[store.filterValue("preset", 0).coerceIn(0, FILTERS.lastIndex)]}, brightness ${store.filterValue("brightness", 0)}, contrast ${store.filterValue("contrast", 100)}, colour ${store.filterValue("saturation", 100)}
+        |Detailed logging: ${StrictLog.verbose} | app memory used: ${Runtime.getRuntime().let { (it.totalMemory() - it.freeMemory()) / 1_048_576 }} of ${Runtime.getRuntime().maxMemory() / 1_048_576} MB
         |Selected search providers: ${selectedProviders()?.joinToString() ?: "unknown"}
         |Providers:
     """.trimMargin() + "\n" + providers
@@ -612,13 +633,14 @@ private fun showLogs(context: Context, store: Store) {
 
     fun render() {
         shownChanges = StrictLog.changes
-        val matching = StrictLog.entries(filter, search.text.toString())
+        val (total, latest) = StrictLog.recent(filter, search.text.toString(), 300)
         // Newest first; only part is drawn so the screen stays quick
-        val visible = matching.takeLast(300).asReversed()
-        count.text = "${matching.size} entries, newest first" +
-            if (matching.size > visible.size) " (showing ${visible.size}, Save file has all)" else ""
+        val visible = latest.asReversed()
+        count.text = "$total entries, newest first" +
+            if (total > visible.size) " (showing up to ${visible.size}, Save file has more)" else ""
         val colored = SpannableStringBuilder()
-        visible.forEach { entry ->
+        for (entry in visible) {
+            if (colored.length > 150_000) break
             val message = entry.substringAfter("  ")
             val color = when {
                 logLevel(message) == 'E' -> RED
@@ -628,7 +650,7 @@ private fun showLogs(context: Context, store: Store) {
                 else -> WHITE
             }
             val start = colored.length
-            colored.append(entry.take(3000)).append("\n\n")
+            colored.append(entry.take(if (message.startsWith("AI")) 20_000 else 3_000)).append("\n\n")
             colored.setSpan(ForegroundColorSpan(color), start, colored.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         output.text = if (visible.isEmpty()) "Nothing here yet." else colored
@@ -664,7 +686,23 @@ private fun showLogs(context: Context, store: Store) {
     })
     render()
 
+    fun detailText() = if (StrictLog.verbose) "Detailed logging: ON (tap to stop)" else "Detailed logging: off (tap to start)"
+    val detail = context.label(detailText(), 12.5f, ACCENT_LIGHT, true).apply {
+        gravity = Gravity.CENTER
+        background = context.rounded(CARD, 20)
+        setPadding(0, context.dp(7), 0, context.dp(7))
+        isClickable = true
+        isFocusable = true
+    }
+    detail.setOnClickListener {
+        store.verbose = !store.verbose
+        StrictLog.verbose = store.verbose
+        detail.text = detailText()
+        StrictLog.add("Detailed logging ${if (store.verbose) "on" else "off"}")
+    }
+
     val top = context.column().apply {
+        addSpaced(detail, 0)
         addView(chips)
         addSpaced(search)
         addSpaced(count, 6)
@@ -691,7 +729,7 @@ private fun showLogs(context: Context, store: Store) {
         override fun run() {
             if (!dialog.isShowing) return
             if (shownChanges != StrictLog.changes) render()
-            handler.postDelayed(this, 700)
+            handler.postDelayed(this, 400)
         }
     })
 }

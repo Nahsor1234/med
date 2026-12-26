@@ -50,6 +50,10 @@ class Store(context: Context) {
     fun setAiValue(name: String, value: String) =
         settings.edit().putString("ai_${name}_$aiProvider", value.trim()).apply()
 
+    var verbose: Boolean
+        get() = settings.getBoolean("verbose", false)
+        set(value) = settings.edit().putBoolean("verbose", value).apply()
+
     var aiTaste: String
         get() = settings.getString("ai_taste", "") ?: ""
         set(value) = settings.edit().putString("ai_taste", value.trim()).apply()

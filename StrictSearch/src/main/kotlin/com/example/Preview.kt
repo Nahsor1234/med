@@ -21,7 +21,7 @@ private const val W = 640
 private const val H = 360
 
 /** A drawn scene with sky, skin, plants, pure colours and black to white. */
-private fun samplePicture(): Bitmap {
+fun samplePicture(): Bitmap {
     val bitmap = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
