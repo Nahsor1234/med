@@ -72,7 +72,8 @@ object HomeTopics {
             try {
                 val entries = limit.withPermit {
                     BloodLog.add("AI HOME '${topic.name}' with ${store.aiProvider}")
-                    recommend(store, topic.name, HOME, topic.prompt)
+                    val request = if (topic.name == RECOMMENDED) "Recommend titles I would enjoy" else topic.name
+                    recommend(store, request, HOME, topicInstructions(store, topic))
                 }
                 if (entries.isNotEmpty()) {
                     store.savePicks(topic, entries)

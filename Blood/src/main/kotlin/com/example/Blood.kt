@@ -115,16 +115,7 @@ class BloodProvider(private val store: Store) : MainAPI() {
     // Read each time, so new topics appear without a restart
     override val mainPage
         get() = mainPageOf(
-            *(listOf(
-                "cinemeta|movie|movie/top" to "Trending Movies",
-                "cinemeta|series|series/top" to "Trending Series",
-                "kitsu|series|anime/kitsu-anime-airing" to "Airing Anime"
-            ) + store.topics.map { "ai|${it.name}" to it.name } + listOf(
-                "cinemeta|movie|movie/top/genre=Comedy" to "Guaranteed Laughs",
-                "cinemeta|movie|movie/top/genre=Action" to "Action",
-                "cinemeta|movie|movie/top/genre=Romance" to "Romance",
-                "cinemeta|movie|movie/top/genre=Horror" to "Horror"
-            )).toTypedArray()
+            *store.rows.map { it to (BUILT_IN_ROWS[it] ?: it.removePrefix("ai|")) }.toTypedArray()
         )
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {

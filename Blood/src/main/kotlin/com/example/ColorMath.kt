@@ -1,27 +1,65 @@
-// The 4x5 colour matrix for the video filter (no Android types)
+// Video looks and their colour matrix (no Android types)
 package com.example
 
-val FILTERS = listOf("Off", "Warm", "Cool", "Vivid", "Night", "Black & white")
+/**
+ * brightness -50..50, contrast 50..150, saturation 0..200, warmth -50..50,
+ * tint -50..50 (magenta to green), sharpness 0..100 (Android 13+).
+ */
+data class Look(
+    val name: String,
+    val brightness: Int = 0,
+    val contrast: Int = 100,
+    val saturation: Int = 100,
+    val warmth: Int = 0,
+    val tint: Int = 0,
+    val sharpness: Int = 0
+) {
+    val changesNothing get() = copy(name = "") == Look("")
 
-/** brightness -50..50, contrast 50..150, saturation 0..200 (0, 100, 100 = unchanged) */
-fun filterMatrix(preset: Int, brightness: Int, contrast: Int, saturation: Int): FloatArray? {
-    if (preset == 0) return null
-    var red = 1f
-    var green = 1f
-    var blue = 1f
-    var light = brightness.toFloat()
-    var strong = contrast / 100f
-    var colour = saturation / 100f
-    when (FILTERS[preset]) {
-        "Warm" -> { red = 1.08f; blue = 0.88f }
-        "Cool" -> { red = 0.90f; blue = 1.10f }
-        "Vivid" -> { colour *= 1.35f; strong *= 1.08f }
-        "Night" -> { green = 0.92f; blue = 0.70f; light -= 8f }
-        "Black & white" -> colour = 0f
-    }
-    val gains = floatArrayOf(red, green, blue)
+    fun clamped() = copy(
+        brightness = brightness.coerceIn(-50, 50),
+        contrast = contrast.coerceIn(50, 150),
+        saturation = saturation.coerceIn(0, 200),
+        warmth = warmth.coerceIn(-50, 50),
+        tint = tint.coerceIn(-50, 50),
+        sharpness = sharpness.coerceIn(0, 100)
+    )
+}
+
+const val EDITED = "My edit" // sliders moved, not saved yet
+
+val PRESETS = listOf(
+    Look(OFF),
+    Look("Clear", brightness = 2, contrast = 112, saturation = 108, sharpness = 30),
+    Look("Cinema", brightness = -3, contrast = 110, saturation = 90, warmth = 8),
+    Look("Anime", contrast = 106, saturation = 130, sharpness = 40),
+    Look("Bright", brightness = 18, contrast = 92, saturation = 105),
+    Look("Vivid", contrast = 108, saturation = 135),
+    Look("Warm", warmth = 25),
+    Look("Cool", warmth = -25),
+    Look("Black & white", saturation = 0)
+)
+
+/** The look that matches settings from version 10 or older. Night no longer exists. */
+fun oldLook(preset: Int, brightness: Int, contrast: Int, saturation: Int): Look {
+    val name = listOf(OFF, "Warm", "Cool", "Vivid", "Night", "Black & white").getOrNull(preset) ?: OFF
+    val base = PRESETS.firstOrNull { it.name == name } ?: return PRESETS.first()
+    if (base.name == OFF || (brightness == 0 && contrast == 100 && saturation == 100)) return base
+    return base.copy(
+        name = EDITED,
+        brightness = base.brightness + brightness,
+        contrast = base.contrast * contrast / 100,
+        saturation = base.saturation * saturation / 100
+    ).clamped()
+}
+
+fun filterMatrix(look: Look): FloatArray? {
+    if (look.changesNothing) return null
+    val strong = look.contrast / 100f
+    val colour = look.saturation / 100f
+    val gains = floatArrayOf(1f + look.warmth * 0.004f, 1f + look.tint * 0.004f, 1f - look.warmth * 0.004f)
     val weights = floatArrayOf(0.213f, 0.715f, 0.072f)
-    val shift = 127.5f * (1f - strong) + light
+    val shift = 127.5f * (1f - strong) + look.brightness
     val matrix = FloatArray(20)
     for (row in 0..2) {
         for (column in 0..2) {
