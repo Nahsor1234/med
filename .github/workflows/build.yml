@@ -28,6 +28,10 @@ jobs:
         run: |
           mkdir out
           cp StrictSearch/build/*.cs3 build/plugins.json out/
+          # A new file name per build, so a cached old file never meets a new checksum
+          (cd out && mv StrictSearch.cs3 "StrictSearch-${GITHUB_SHA::7}.cs3")
+          sed -i "s#/StrictSearch\.cs3\"#/StrictSearch-${GITHUB_SHA::7}.cs3\"#" out/plugins.json
+          grep -q "StrictSearch-${GITHUB_SHA::7}.cs3" out/plugins.json
           cd out
           git init -b builds
           git config user.email "actions@github.com"
