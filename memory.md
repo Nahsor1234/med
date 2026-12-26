@@ -102,15 +102,21 @@ Other: `Blood/build.gradle.kts` (version, description), `build.gradle.kts` + `se
 | Create memory.md | Claude (Sonnet 5.6) | memory.md | Done |
 | Phone test of v9 (includes v6 to v8 changes) | owner | none | Open |
 
-Next: **v10** (Claude, Sonnet 5.6). Plan sent 2026-12-26, **waiting for owner approval**. No code files claimed yet.
+Next: **v10** (Claude, Sonnet 5.6). Plan sent 2026-12-26, **owner agreed to the plan, but says: wait for the word to implement**. No code files claimed yet.
 1. Settings: one card per section, rows split by lines (owner sent a mockup).
 2. More useful top box.  3. Grey theme with red only as accent.
 4. "Source language" becomes "Filters" (language, quality, more).
 5. Fix video colour filter (owner: still not working; need the log).
 6. Thinking level per AI use (search, home).
-7. Better system prompt. The rule against sexual content about minors stays.
+7. CHANGED: do not rewrite the system prompt. Let users add their own prompt text (added to the built-in one;
+   reply format and the minors safety rule stay).
 8. User-made home topics filled by AI; other rows must not wait for AI.
 9. AI requests in parallel.  10. Loading placeholder for AI rows.  11. Blood on top of search.
+
+Test 2026-12-26 (v9, owner's log, filter Black & white): no "VIDEO filter on/applied" line and no filter error,
+so no video view was logged as painted. Cause not proven (the log ends during source loading).
+Also: `LogText.kt` "Video" tab matches "VIDEO" only, so "Video filter ERROR" lines are hidden there.
+The old "Strict Search" plugin is still installed next to Blood.
 
 App facts (CloudStream v4.9.1 source):
 - Home waits for ALL rows of a provider before showing any; one AI row would delay the whole page.
