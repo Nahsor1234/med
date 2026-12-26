@@ -35,16 +35,20 @@
 - AI search: Gemini, OpenAI, Claude, OpenRouter, Groq, custom (https only). Streamed reply and thinking,
   thinking level (Default/Off/Low/Medium/High) per model, "your taste" text. Key stored only on the phone.
   The system prompt is the owner's text (AiText.kt); it is shown in detailed logs. `[]` means no match.
-- Video filters: presets, sliders, saved filters (max 20). Gamma, shadows, highlights, sharpness need
+- Video filters: locked presets, sliders for your own, saved filters (max 20). Gamma, shadows, highlights, sharpness need
   Android 13+ (shader). While on, the player moves from SurfaceView to TextureView (unofficial).
-- Ask AI for a filter: uses the set-up AI and saves the result; else copy prompt and paste reply.
-- "Filter" button in the player. Preview picture: `preview.jpg` in the repo, downloaded once.
+- Sound filters (v20): Android audio effects, presets, own sliders, saved (max 20). Not real Dolby.
+- Ask AI for either filter: uses the set-up AI and saves the result; also copy prompt and paste reply.
+- "Filter" button in the player (Colour / Sound). Preview picture: `preview.jpg` from the repo, or a
+  random anime picture until "Default" is tapped.
+- Backup/restore of settings. API keys are never in a backup.
 - Watch history for "Recommended for you": off by default; only up to 15 titles.
 - Source names on two lines with language flags. Next episode prefers the same source.
 - Source filters: language, minimum quality, hide camera copies, hide torrents, links per provider.
 - Blood pinned on top of grouped search results (on/off). Thinking level separate for search and Home.
 - Live logs: filters, find, detailed mode, copy, save to Downloads (Android 10+), previous run kept.
-- Grey theme with red accent, grouped settings. "Search screen" button makes Blood the only selected search provider (and restores).
+- Settings: four tabs (Search, Home, Playback, More), grey with red accent. "Only Blood" makes it the
+  only selected search provider.
 
 ## Files
 Code is in `Blood/src/main/kotlin/com/example/`.
@@ -52,9 +56,11 @@ Code is in `Blood/src/main/kotlin/com/example/`.
 | File | What it does |
 |---|---|
 | Blood.kt | Plugin entry, home page, search, AI search, title page, episode merge, source loading |
-| Ui.kt | Main menu, other settings and log screens. Holds `VERSION` |
+| Ui.kt | Tabs, other settings pages and logs. Holds `VERSION` |
 | FilterUi.kt | Video filter screen |
-| HomeUi.kt | Home rows screen |
+| HomeUi.kt | Home tab |
+| SoundMath.kt, SoundFilter.kt, SoundUi.kt | Sound presets, audio effects, sound filter page |
+| Backup.kt | Backup and restore |
 | HomeRows.kt | Ready-made rows, watch history for AI |
 | Looks.kt | Saved filters, shader, Ask AI prompt and reply reading |
 | SameSource.kt | Keeps the next episode on the same source |
@@ -89,12 +95,12 @@ Other: `Blood/build.gradle.kts` (version, description), `build.gradle.kts` + `se
 - Install URL: https://raw.githubusercontent.com/Nahsor1234/med/main/repo.json
 - CI also runs unit tests (`Blood/src/test/`, pure logic only). The rest needs a manual test on the phone.
 
-## Current status (checked 2026-12-27)
-- Version **17** is merged and published. PR #11 (keep old builds) is merged.
-- Owner's phone reports: v5 works; colour filter works; player Filter button seen; updating works again
-  after the digest error.
-- **No test report for:** same source, gamma/shadows/highlights/sharpness, Ask AI, watch history,
-  two-line source names, v17 preview picture.
+## Current status (2026-12-27)
+- Version **20** is merged and published. The owner is happy and stops here until something is needed.
+- Owner's phone reports: video filter works; player Filter button seen; new UI (v19) looks good;
+  updating works again after the digest error.
+- **No test report for:** sound filter, backup/restore, same source, gamma/shadows/highlights/sharpness,
+  Ask AI, watch history, two-line source names.
 - No successful real AI call is confirmed. One failed with no titles (Nemotron); v12 added a retry.
 
 ## Known issues / to check on the phone (from reading code, not tested)
@@ -112,24 +118,16 @@ Other: `Blood/build.gradle.kts` (version, description), `build.gradle.kts` + `se
 - Video filter is unofficial: errors are caught so it cannot crash the app.
 
 ## Problems and fixes
-- CI failed (old Android tools package): request only platform-tools, upgrade Gradle/AGP/Kotlin (`b71c3dd`).
-- Some providers missed: use the paged search API (`b71c3dd`).
-- Stale cached builds: unique file name per build (`9e5023e`).
-- v5 build failed (Collector type argument): fixed in `861d516`.
-- v14 publish build failed on `main` once; rerun passed. Cause not confirmed.
-- Digest error on update: a stale list asked for a deleted .cs3 (404). CI now keeps 10 builds (PR #11).
-  Reopen CloudStream to reload the list.
+- CI failed (old Android tools): request only platform-tools, upgrade Gradle/AGP/Kotlin.
+- Digest error on update: a stale list asked for a deleted .cs3 (404). CI keeps 10 builds; reopening
+  CloudStream reloads the list.
 - To change the preview picture, also change its saved file name in `FilterUi.kt`, or phones keep the old one.
 
 ## Open tasks
-| Task | AI | Files | Status |
-|---|---|---|---|
-| Phone test of the untested items above | owner | none | Open |
-| v18 (owner approved audit items: tests, 1-9, 11; not 10) | Claude (Sonnet 5.6) | `Blood/`, `build.gradle.kts`, `.github/workflows/build.yml` | PR #12 open, not merged. Not tested on a phone |
+None.
 
-Ideas offered to the owner, **not approved** (explain and wait first): strict "Hindi only"; backup/restore
-settings; remember source after restart; automatic tests; skip failing providers for a while; save Home rows;
-"not interested" list; backup AI model; "What's new" popup; better README.
+Ideas offered, **not approved** (explain and wait first): strict "Hindi only", remember source after
+restart, sleep timer, filter per title. The owner said more features would not make a large difference.
 
 Facts from CloudStream v4.9.1 source:
 - The player uses a SurfaceView (`texture_view` in the layouts is on the wrong tag). Why the old filter failed.
@@ -139,19 +137,10 @@ Facts from CloudStream v4.9.1 source:
 - Owner decision: the system prompt is the owner's text. The safety rule stays; adult titles are allowed.
 
 ## Change log
-| Date | AI | Ver | Commit | Change |
-|---|---|---|---|---|
-| 2026-12-26 | Claude | 1-5 | `4894133`..`861d516` | First build, logs, merged cards, language preference, settings, database search |
-| 2026-12-26 | Claude | 6 | `ddd551b` | AI search, colour filters, season names, providers at once, new settings |
-| 2026-12-26 | Claude | 7 | `bd849ba` | Live logs, streamed AI reply, filter preview, teal theme |
-| 2026-12-26 | not recorded | 8 | `a256610` (PR #1) | Bigger and detailed logs, raw AI stream, filter previews, indigo theme |
-| 2026-12-26 | not recorded | 9 | `e3a60d9` (PR #2) | Renamed to Blood, home page, thinking levels, readable AI stream, filter recheck, crimson theme, PR build check |
-| 2026-12-26 | Claude (Sonnet 5.6) | 9 | this commit | Added memory.md (no code change) |
-| 2026-12-26 | Claude (Sonnet 5.6) | 10 | this commit | Video filter fix, grey grouped UI, filters, AI Home topics, per-use thinking, pin, old name removed |
-| 2026-12-26 | Claude (Sonnet 5.6) | 11 | PR #4 | Filters, saved filters, Ask AI, player button, preview, Home rows, watch history option |
-| 2026-12-26 | Claude (Sonnet 5.6) | 12-14 | PR #5-#7 | AI retry; new prompt, same source; source labels, Ask AI, popups, gamma/shadows |
-| 2026-12-26/27 | Claude (Sonnet 5.6) | 15-17 | PR #8-#10 | AI filters auto-save; preview picture now from the repo |
-| 2026-12-27 | Claude (Sonnet 5.6) | 17 | PR #11 | CI keeps the last 10 builds (fixes repeated digest error) |
-| 2026-12-27 | Claude (Sonnet 5.6) | 18 | `v18` | Speed and cleanup, same behaviour: regexes built once, lighter filter scans, one title write per search, expired pages dropped, log fixes, first tests. jsoup/jackson lines removed |
-| 2026-12-27 | Claude (Sonnet 5.6) | 19 | `v19` | UI and navigation redesign (owner approved): four tabs, back arrow pages, switches, video filter sections. Same colours. Not tested on a phone |
-| 2026-12-27 | Claude (Sonnet 5.6) | 20 | `v20` | Source rules inline on Playback, filter sections reworked, sound filter (Colour/Sound in player), backup/restore without API keys, random preview picture. Not tested on a phone |
+| Date | Ver | Change |
+|---|---|---|
+| 2026-12-26 | 1-10 | First build to Blood: database search, merged cards, AI search, logs, colour filter, Home |
+| 2026-12-26/27 | 11-17 | Custom filters, Ask AI, player button, Home rows, same source, source labels, preview picture, CI keeps 10 builds |
+| 2026-12-27 | 18 | Speed and cleanup, first unit tests |
+| 2026-12-27 | 19 | UI and navigation redesign |
+| 2026-12-27 | 20 | Sound filter, backup/restore, filter page changes, random preview |
