@@ -47,22 +47,28 @@ private fun showPlayerFilters(context: Context, store: Store) {
         background = context.rounded(Color.parseColor("#E6101113"), 16)
         setPadding(context.dp(10), context.dp(10), context.dp(10), context.dp(10))
     }
+    var tab = "Colour"
     fun build() {
         content.removeAllViews()
-        val current = store.look
-        (PRESETS + store.savedLooks).forEach { look ->
-            val chosen = look.name == current.name
-            content.addSpaced(context.label(look.name, 15f, bold = chosen).apply {
-                background = context.rounded(if (chosen) ACCENT else CARD)
-                setPadding(context.dp(14), context.dp(10), context.dp(14), context.dp(10))
-                isClickable = true
-                isFocusable = true
-                setOnClickListener {
+        content.addSpaced(context.chips(listOf("Colour", "Sound"), tab) { tab = it; build() }, 0)
+        fun row(name: String, chosen: Boolean, pick: () -> Unit) =
+            content.addSpaced(context.choiceRow(name, chosen) { pick(); build() }, 4)
+        if (tab == "Colour") {
+            val current = store.look.name
+            (PRESETS + store.savedLooks).forEach { look ->
+                row(look.name, look.name == current) {
                     store.look = look
                     VideoFilter.update(store)
-                    build()
                 }
-            }, 4)
+            }
+        } else {
+            val current = store.soundLook.name
+            (SOUND_PRESETS + store.savedSounds).forEach { look ->
+                row(look.name, look.name == current) {
+                    store.soundLook = look
+                    SoundFilter.update(store)
+                }
+            }
         }
     }
     build()

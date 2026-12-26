@@ -191,6 +191,24 @@ class Store(context: Context) {
             settings.edit().putString("saved_looks", a.toString()).apply()
         }
 
+    // ---- sound filters ----
+
+    var soundLook: SoundLook
+        get() = runCatching { soundFrom(JSONObject(settings.getString("sound", "").orEmpty())) }
+            .getOrDefault(SOUND_PRESETS.first())
+        set(value) = settings.edit().putString("sound", value.json().toString()).apply()
+
+    var savedSounds: List<SoundLook>
+        get() = runCatching {
+            val a = JSONArray(settings.getString("saved_sounds", "[]"))
+            List(a.length()) { soundFrom(a.getJSONObject(it)) }
+        }.getOrDefault(emptyList())
+        set(value) {
+            val a = JSONArray()
+            value.forEach { a.put(it.json()) }
+            settings.edit().putString("saved_sounds", a.toString()).apply()
+        }
+
     // ---- Home rows ----
 
     /** Row keys in Home order. Every AI topic is always included. */

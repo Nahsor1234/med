@@ -76,10 +76,29 @@ private suspend fun animePicture(context: Context): Bitmap? {
         ?: popularPicture(File(context.filesDir, BACKUP_FILE))
 }
 
+private const val RANDOM_FILE = "blood_preview_random.jpg"
+
+/** A wide picture of a random popular anime, kept until changed again. */
+private suspend fun randomPicture(context: Context): Bitmap? = try {
+    val list = listOf("kitsu-anime-popular", "kitsu-anime-rating", "kitsu-anime-trending").random()
+    var picture: Bitmap? = null
+    for (entry in Database.row("kitsu", "series", "anime/$list").shuffled().take(4)) {
+        val url = Database.details(entry.source, entry.type, entry.id)?.background ?: continue
+        picture = download(url, File(context.filesDir, RANDOM_FILE)) ?: continue
+        break
+    }
+    picture
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Throwable) {
+    BloodLog.add("Random picture not loaded: ${e.javaClass.simpleName}")
+    null
+}
+
 private fun matrixFilter(look: Look) = filterMatrix(look)?.let { ColorMatrixColorFilter(ColorMatrix(it)) }
 
 /** A small box with one text field. */
-private fun askText(
+internal fun askText(
     context: Context, title: String, value: String, hint: String, lines: Int,
     button: String, done: (String) -> Boolean
 ) {
@@ -159,23 +178,11 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
         thumbnails.clear()
         val current = store.look
 
-        val chips = LinearLayout(context)
-        listOf("Presets", "Adjust", "My filters").forEach { name ->
-            val chip = context.label(name, 13.5f, bold = name == section).apply {
-                gravity = Gravity.CENTER
-                background = context.rounded(if (name == section) ACCENT else CARD, 20)
-                setPadding(0, context.dp(10), 0, context.dp(10))
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { section = name; build() }
-            }
-            chips.addView(chip, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = context.dp(6) })
-        }
-        content.addSpaced(chips, 0)
+        content.addSpaced(context.chips(listOf("Presets", "Adjust", "My filters"), section) { section = it; build() }, 0)
 
-        val tiles = if (section == "Presets") PRESETS else if (section == "My filters") store.savedLooks else emptyList()
+        val tiles = if (section == "Presets") PRESETS + store.savedLooks else if (section == "My filters") store.savedLooks else emptyList()
         if (section == "My filters" && tiles.isEmpty()) {
-            content.addSpaced(context.label("No saved filters yet. Save one below or ask AI.", 13f, GREY), 12)
+            content.addSpaced(context.label("No saved filters yet. Ask AI, or make one in Adjust.", 13f, GREY), 12)
         }
         tiles.chunked(3).forEach { row ->
             val line = LinearLayout(context)
@@ -231,7 +238,15 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
                 })
             })
         }
-        if (section == "Adjust") {
+        val builtIn = PRESETS.any { it.name == current.name }
+        if (section == "Adjust" && builtIn) {
+            content.addSpaced(context.label("Built-in filters cannot be changed.", 13f, GREY), 12)
+            content.group(null, listOf(context.item("Make a new one from this", "Unlocks the sliders") {
+                use(current.copy(name = EDITED))
+                build()
+            }))
+        }
+        if (section == "Adjust" && !builtIn) {
             slider("Brightness", -50, 50, current.brightness) { look, v -> look.copy(brightness = v) }
             slider("Contrast", 50, 150, current.contrast) { look, v -> look.copy(contrast = v) }
             slider("Colour strength", 0, 200, current.saturation) { look, v -> look.copy(saturation = v) }
@@ -265,7 +280,7 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
             }
             return false
         }
-        if (section != "Presets") content.group(null, listOfNotNull(
+        if (section == "Adjust" && !builtIn) content.group(null, listOfNotNull(
             context.item("Save as new", "Keep the current sliders under a name") {
                 val name = store.look.name.takeIf { n -> n != EDITED && PRESETS.none { it.name == n } && mine == null }
                 askText(context, "Save filter", name.orEmpty(), "My filter", 1, "Save") { save(it, null) }
@@ -312,6 +327,14 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
                     true
                 }
             },
+            context.item("Copy prompt", "For an AI outside Blood") {
+                askText(context, "What look do you want?", "", "e.g. clearer dark scenes, natural skin", 3, "Copy") {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Blood filter prompt", askAiPrompt(it)))
+                    toast(context, "Prompt copied. Paste it into any AI")
+                    true
+                }
+            },
             context.item("Paste AI reply", "If you asked an AI outside Blood") {
                 pasteReply(context, ::applyFromAi)
             }
@@ -332,23 +355,48 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
             true
         }
     }
+    var changing: Job? = null
+    fun showPicture(load: suspend () -> Bitmap?) {
+        changing?.cancel()
+        changing = CoroutineScope(Dispatchers.Main).launch {
+            val loaded = withContext(Dispatchers.IO) { load() }
+            if (loaded == null) {
+                if (picture == null) preview.message = "Could not load the picture"
+                else toast(context, "Could not load a new picture")
+                return@launch
+            }
+            picture = loaded
+            preview.setPicture(loaded)
+            thumbnails.forEach { it.second.setImageBitmap(loaded) }
+        }
+    }
+    val buttons = LinearLayout(context).apply {
+        fun button(text: String, click: () -> Unit) = context.label(text, 13f, bold = true).apply {
+            gravity = Gravity.CENTER
+            background = context.rounded(CARD)
+            setPadding(context.dp(10), context.dp(8), context.dp(10), context.dp(8))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { click() }
+        }
+        addView(original, LinearLayout.LayoutParams(0, -2, 1.6f))
+        addView(button("New picture") {
+            toast(context, "Loading a picture\u2026")
+            showPicture { randomPicture(context.applicationContext) }
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = context.dp(6) })
+        addView(button("Default") {
+            File(context.filesDir, RANDOM_FILE).delete()
+            showPicture { animePicture(context.applicationContext) }
+        }, LinearLayout.LayoutParams(0, -2, 0.8f).apply { marginStart = context.dp(6) })
+    }
     val top = context.column().apply {
         addView(preview, LinearLayout.LayoutParams(-1, context.dp(170)))
-        addSpaced(original, 6)
+        addSpaced(buttons, 6)
     }
-    val job: Job = CoroutineScope(Dispatchers.Main).launch {
-        val loaded = withContext(Dispatchers.IO) { animePicture(context.applicationContext) }
-        if (loaded == null) {
-            preview.message = "Could not load the picture"
-            return@launch
-        }
-        picture = loaded
-        preview.setPicture(loaded)
-        thumbnails.forEach { it.second.setImageBitmap(loaded) }
-    }
+    showPicture { saved(File(context.filesDir, RANDOM_FILE)) ?: animePicture(context.applicationContext) }
     val dialog: Dialog = screen(context, "Video filter", content, emptyList(), top)
     dialog.setOnDismissListener {
-        job.cancel()
+        changing?.cancel()
         saved()
     }
 }

@@ -38,7 +38,7 @@ import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 
 private const val NAME = "Blood"
-const val VERSION = 19
+const val VERSION = 20
 private const val PREVIOUS = "previous_providers"
 
 internal fun toast(context: Context, message: String) =
@@ -219,12 +219,62 @@ private fun searchTab(context: Context, store: Store, content: LinearLayout, ref
 }
 
 private fun playbackTab(context: Context, store: Store, content: LinearLayout, refresh: () -> Unit) {
-    content.group("Which links play", listOf(
-        context.item("Source rules", filterSummary(store), GREY, Icon.FILTERS) { showFilters(context, store) { refresh() } }
+    fun quality(value: Int) = if (value == 0) "Any" else "${value}p and up"
+    content.group(null, listOf(
+        context.item("Language", languageText(store)) { showLanguage(context, store) { refresh() } },
+        context.item("Minimum quality", quality(store.minQuality)) {
+            val values = listOf(0, 480, 720, 1080, 2160)
+            choose(context, "Minimum quality", values.map { quality(it) }, quality(store.minQuality)) { pick ->
+                store.minQuality = values.first { quality(it) == pick }
+                refresh()
+            }
+        },
+        context.switchItem("Hide camera copies", "Recorded in cinemas", store.hideCam) {
+            store.hideCam = !store.hideCam
+            refresh()
+        },
+        context.switchItem("Hide torrent links", "Only direct streams are shown", store.hideTorrents) {
+            store.hideTorrents = !store.hideTorrents
+            refresh()
+        },
+        context.item("Links per provider", "At most ${store.perProvider}") {
+            choose(context, "Links per provider", listOf("5", "10", "15", "30"), "${store.perProvider}") {
+                store.perProvider = it.toInt()
+                refresh()
+            }
+        }
     ))
-    content.group("Picture", listOf(
-        context.item("Video filter", store.look.name, GREY, Icon.PALETTE) { showFilter(context, store) { refresh() } }
+    content.addSpaced(context.label("Links whose quality is unknown are always shown.", 12.5f, GREY), 8)
+    content.group("Picture and sound", listOf(
+        context.item("Video filter", store.look.name, GREY, Icon.PALETTE) { showFilter(context, store) { refresh() } },
+        context.item("Sound filter", store.soundLook.name, GREY, Icon.BOLT) { showSound(context, store) { refresh() } }
     ))
+}
+
+private fun backUp(context: Context) {
+    val text = backupText(context)
+    val file = saveBackup(context, text)
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    clipboard.setPrimaryClip(ClipData.newPlainText("Blood backup", text))
+    popup(context, "Backup made", context.label(
+        (if (file != null) "Saved in Downloads: $file\n\n" else "") +
+            "Also copied. To restore, open the file, copy all its text and paste it in Restore settings.", 14f, GREY
+    ), listOf(Action("OK", true) { it.dismiss() }))
+}
+
+private fun restore(context: Context, store: Store, refresh: () -> Unit) {
+    askText(context, "Restore settings", "", "Paste the backup text", 6, "Restore") { text ->
+        val ok = restoreBackup(context, text)
+        if (ok) {
+            VideoFilter.update(store)
+            SoundFilter.update(store)
+            pinBlood(store.pinTop)
+            reloadHome()
+            refresh()
+        }
+        toast(context, if (ok) "Restored. Enter your API key again if it is missing" else "That is not a Blood backup")
+        ok
+    }
 }
 
 private fun moreTab(context: Context, store: Store, content: LinearLayout, refresh: () -> Unit) {
@@ -236,45 +286,14 @@ private fun moreTab(context: Context, store: Store, content: LinearLayout, refre
             showWait(context, store) { refresh() }
         }
     ))
+    content.group("Backup", listOf(
+        context.item("Back up settings", "Everything except API keys", GREY, Icon.PIN) { backUp(context) },
+        context.item("Restore settings", "Paste a backup", GREY, Icon.CLOCK) { restore(context, store, refresh) }
+    ))
     content.group("Help", listOf(
         context.item("Logs", "Live, with filters, copy and save", GREY, Icon.LOGS) { showLogs(context, store) }
     ))
     content.addSpaced(context.label("$NAME version $VERSION", 12.5f, GREY), 16)
-}
-
-private fun showFilters(context: Context, store: Store, saved: () -> Unit) {
-    val content = context.column()
-    fun build() {
-        content.removeAllViews()
-        fun quality(value: Int) = if (value == 0) "Any" else "${value}p and up"
-        content.group(null, listOf(
-            context.item("Language", languageText(store)) { showLanguage(context, store) { build() } },
-            context.item("Minimum quality", quality(store.minQuality)) {
-                val values = listOf(0, 480, 720, 1080, 2160)
-                choose(context, "Minimum quality", values.map { quality(it) }, quality(store.minQuality)) { pick ->
-                    store.minQuality = values.first { quality(it) == pick }
-                    build()
-                }
-            },
-            context.switchItem("Hide camera copies", "Recorded in cinemas", store.hideCam) {
-                store.hideCam = !store.hideCam
-                build()
-            },
-            context.switchItem("Hide torrent links", "Only direct streams are shown", store.hideTorrents) {
-                store.hideTorrents = !store.hideTorrents
-                build()
-            },
-            context.item("Links per provider", "At most ${store.perProvider}") {
-                choose(context, "Links per provider", listOf("5", "10", "15", "30"), "${store.perProvider}") {
-                    store.perProvider = it.toInt()
-                    build()
-                }
-            }
-        ))
-        content.addSpaced(context.label("Links whose quality is unknown are always shown.", 12.5f, GREY), 12)
-    }
-    build()
-    screen(context, "Source rules", content, emptyList()).setOnDismissListener { saved() }
 }
 
 internal fun reloadHome() {
@@ -499,6 +518,7 @@ private fun diagnostics(context: Context, store: Store): String {
         |Sources: ${filterSummary(store)} | per provider: ${store.perProvider} | at once: ${store.concurrency} | wait: ${store.waitSeconds} s
         |AI: ${store.aiProvider}, model '${store.aiValue("model")}', key ${if (store.aiValue("key").isBlank()) "not set" else "set"}
         |Filter: ${store.look}
+        |Sound: ${store.soundLook}
         |Detailed logging: ${BloodLog.verbose} | app memory used: ${Runtime.getRuntime().let { (it.totalMemory() - it.freeMemory()) / 1_048_576 }} of ${Runtime.getRuntime().maxMemory() / 1_048_576} MB
         |Selected search providers: ${selectedProviders()?.joinToString() ?: "unknown"}
         |Providers:
