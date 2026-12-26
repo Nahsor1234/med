@@ -16,7 +16,7 @@ fun logLevel(message: String): Char {
 fun matchesLog(message: String, filter: String, text: String): Boolean {
     if (text.isNotBlank() && !message.contains(text.trim(), ignoreCase = true)) return false
     val first = message.substringBefore('\n')
-    fun starts(vararg words: String) = words.any { first.startsWith(it) }
+    fun starts(vararg words: String) = words.any { first.startsWith(it, ignoreCase = it == "VIDEO") }
     return when (filter) {
         "Problems" -> logLevel(message) != 'I'
         "AI" -> starts("AI")

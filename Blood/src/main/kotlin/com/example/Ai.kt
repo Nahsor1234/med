@@ -196,13 +196,15 @@ object Ai {
     suspend fun suggest(
         store: Store,
         request: String,
+        use: String = SEARCH,
+        extra: String = store.aiTaste,
         onThought: (String) -> Unit = {},
         onText: (String) -> Unit = {}
     ): List<Idea> {
         val model = store.aiValue("model").removePrefix("models/")
         require(model.isNotBlank()) { "Choose a model in Blood AI settings" }
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())
-        val system = systemPrompt(today, store.language, store.aiTaste)
+        val system = systemPrompt(today, store.language, extra)
 
         val path: String
         val body: JSONObject
@@ -227,7 +229,7 @@ object Ai {
                 )
             }
         }
-        val level = store.thinking
+        val level = store.thinking(use)
         val plain = body.toString()
         addThinking(store.aiProvider, model, level, body)
         BloodLog.add("AI SENT to ${store.aiProvider}, model $model, thinking $level\nRequest: $request")

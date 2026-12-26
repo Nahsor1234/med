@@ -6,6 +6,15 @@ import org.json.JSONObject
 
 const val OFF = "Off"
 
+// What an AI request is for; each has its own thinking level
+const val SEARCH = "search"
+const val HOME = "home"
+
+/** A Home row the user added. [prompt] is their own instructions for the AI. */
+data class Topic(val name: String, val prompt: String)
+
+class Picks(val time: Long, val entries: List<Entry>)
+
 data class Source(val api: String, val url: String, val name: String)
 data class Title(val name: String, val year: Int?, val movie: Boolean, val sources: List<Source>)
 
@@ -21,7 +30,12 @@ class Store(context: Context) {
         for ((old, new) in listOf("strict" + "_search" to "blood", "strict" + "_search_status" to "blood_status")) {
             val from = context.getSharedPreferences(old, Context.MODE_PRIVATE).all
             val to = context.getSharedPreferences(new, Context.MODE_PRIVATE)
-            if (from.isEmpty() || to.all.isNotEmpty()) continue
+            if (from.isEmpty()) continue
+            val leftover = context.getSharedPreferences(old, Context.MODE_PRIVATE)
+            if (to.all.isNotEmpty()) {
+                leftover.edit().clear().apply()
+                continue
+            }
             val edit = to.edit()
             from.forEach { (key, value) ->
                 when (value) {
@@ -32,6 +46,7 @@ class Store(context: Context) {
                 }
             }
             edit.apply()
+            leftover.edit().clear().apply()
         }
     }
 
@@ -73,15 +88,84 @@ class Store(context: Context) {
         get() = settings.getBoolean("verbose", false)
         set(value) = settings.edit().putBoolean("verbose", value).apply()
 
-    /** Saved for each provider and model. */
-    var thinking: String
-        get() = aiValue("thinking_" + aiValue("model"))
-            .takeIf { it in THINKING_LEVELS } ?: THINKING_LEVELS.first()
-        set(value) = setAiValue("thinking_" + aiValue("model"), value)
+    /** Saved for each use, provider and model. Search keeps the key used before version 10. */
+    private fun thinkingKey(use: String) =
+        (if (use == SEARCH) "thinking_" else "thinking_${use}_") + aiValue("model")
+
+    fun thinking(use: String): String =
+        aiValue(thinkingKey(use)).takeIf { it in THINKING_LEVELS } ?: THINKING_LEVELS.first()
+
+    fun setThinking(use: String, value: String) = setAiValue(thinkingKey(use), value)
 
     var aiTaste: String
         get() = settings.getString("ai_taste", "") ?: ""
         set(value) = settings.edit().putString("ai_taste", value.trim()).apply()
+
+    // ---- source filters ----
+
+    /** Lowest quality shown, 0 = any. Links of unknown quality are always shown. */
+    var minQuality: Int
+        get() = settings.getInt("min_quality", 0)
+        set(value) = settings.edit().putInt("min_quality", value).apply()
+
+    var hideCam: Boolean
+        get() = settings.getBoolean("hide_cam", false)
+        set(value) = settings.edit().putBoolean("hide_cam", value).apply()
+
+    var hideTorrents: Boolean
+        get() = settings.getBoolean("hide_torrents", false)
+        set(value) = settings.edit().putBoolean("hide_torrents", value).apply()
+
+    var perProvider: Int
+        get() = settings.getInt("per_provider", 15)
+        set(value) = settings.edit().putInt("per_provider", value).apply()
+
+    var pinTop: Boolean
+        get() = settings.getBoolean("pin_top", true)
+        set(value) = settings.edit().putBoolean("pin_top", value).apply()
+
+    // ---- Home topics ----
+
+    var topics: List<Topic>
+        get() = runCatching {
+            val a = JSONArray(settings.getString("topics", "[]"))
+            List(a.length()) { a.getJSONObject(it).let { o -> Topic(o.getString("n"), o.optString("p")) } }
+        }.getOrDefault(emptyList())
+        set(value) {
+            val a = JSONArray()
+            value.forEach { a.put(JSONObject().put("n", it.name).put("p", it.prompt)) }
+            settings.edit().putString("topics", a.toString()).apply()
+        }
+
+    private val home = context.getSharedPreferences("blood_home", Context.MODE_PRIVATE)
+
+    /** Saved titles of a topic, unless its instructions changed since. */
+    fun picks(topic: Topic): Picks? = runCatching {
+        val o = JSONObject(home.getString(topic.name, null)!!)
+        require(o.getString("p") == topic.prompt)
+        val a = o.getJSONArray("e")
+        Picks(o.getLong("t"), List(a.length()) {
+            val e = a.getJSONObject(it)
+            val name = e.getString("n")
+            Entry(
+                e.getString("s"), e.getString("k"), e.getString("i"), name, listOf(name),
+                if (e.has("y")) e.getInt("y") else null,
+                if (e.has("u")) e.getString("u") else null
+            )
+        })
+    }.getOrNull()
+
+    fun savePicks(topic: Topic, entries: List<Entry>) {
+        val a = JSONArray()
+        entries.forEach {
+            a.put(JSONObject().put("s", it.source).put("k", it.type).put("i", it.id).put("n", it.name)
+                .put("y", it.year).put("u", it.poster))
+        }
+        val o = JSONObject().put("p", topic.prompt).put("t", System.currentTimeMillis()).put("e", a)
+        home.edit().putString(topic.name, o.toString()).apply()
+    }
+
+    fun removePicks(name: String) = home.edit().remove(name).apply()
 
     fun filterValue(name: String, default: Int) = settings.getInt("filter_$name", default)
     fun setFilterValue(name: String, value: Int) = settings.edit().putInt("filter_$name", value).apply()

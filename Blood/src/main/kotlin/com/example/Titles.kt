@@ -81,6 +81,15 @@ private fun audioLanguages(text: String): Set<String> {
 fun languagesOf(linkName: String, titleHint: String): Set<String> =
     audioLanguages(linkName).ifEmpty { audioLanguages(titleHint) }
 
+private val camWords = Regex("(?i)(?<![a-z])(cam[ ._\\-]?rip|hd[ ._\\-]?cam|hd[ ._\\-]?ts|hdtc|tele[ ._\\-]?sync|tele[ ._\\-]?cine|pre[ ._\\-]?dvd)(?![a-z])")
+private val camTag = Regex("(?<![A-Za-z])CAM(?![A-Za-z])")
+
+/** True if the user's filters hide this link. [quality] 400 or below 1 means unknown. */
+fun isHidden(name: String, quality: Int, torrent: Boolean, minQuality: Int, hideCam: Boolean, hideTorrents: Boolean): Boolean =
+    (hideTorrents && torrent) ||
+        (hideCam && (camWords.containsMatchIn(name) || camTag.containsMatchIn(name))) ||
+        (quality > 0 && quality != 400 && quality < minQuality)
+
 data class Numbered<T>(val season: Int, val episode: Int, val item: T)
 
 /**
