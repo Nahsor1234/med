@@ -3,7 +3,8 @@ package com.example
 
 /**
  * brightness -50..50, contrast 50..150, saturation 0..200, warmth -50..50,
- * tint -50..50 (magenta to green), sharpness 0..100 (Android 13+).
+ * tint -50..50 (magenta to green). Android 13+ only: sharpness 0..100,
+ * gamma 50..150 (100 = unchanged, higher is brighter), shadows and highlights -50..50.
  */
 data class Look(
     val name: String,
@@ -12,7 +13,10 @@ data class Look(
     val saturation: Int = 100,
     val warmth: Int = 0,
     val tint: Int = 0,
-    val sharpness: Int = 0
+    val sharpness: Int = 0,
+    val gamma: Int = 100,
+    val shadows: Int = 0,
+    val highlights: Int = 0
 ) {
     val changesNothing get() = copy(name = "") == Look("")
 
@@ -22,7 +26,10 @@ data class Look(
         saturation = saturation.coerceIn(0, 200),
         warmth = warmth.coerceIn(-50, 50),
         tint = tint.coerceIn(-50, 50),
-        sharpness = sharpness.coerceIn(0, 100)
+        sharpness = sharpness.coerceIn(0, 100),
+        gamma = gamma.coerceIn(50, 150),
+        shadows = shadows.coerceIn(-50, 50),
+        highlights = highlights.coerceIn(-50, 50)
     )
 }
 

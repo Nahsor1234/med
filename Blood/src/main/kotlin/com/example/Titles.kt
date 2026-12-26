@@ -81,6 +81,21 @@ private fun audioLanguages(text: String): Set<String> {
 fun languagesOf(linkName: String, titleHint: String): Set<String> =
     audioLanguages(linkName).ifEmpty { audioLanguages(titleHint) }
 
+private val FLAGS = mapOf("Hindi" to "🇮🇳", "English" to "🇬🇧", "Tamil" to "🇮🇳", "Telugu" to "🇮🇳", "Japanese" to "🇯🇵")
+
+/**
+ * Two lines: provider and languages, then the source's own name.
+ * The app adds the quality after the name, so a trailing copy of it is removed.
+ */
+fun sourceLabel(provider: String, name: String, quality: Int, languages: Set<String>): String {
+    val tags = languages.joinToString("+") { it + FLAGS[it].orEmpty() }
+    val top = if (tags.isEmpty()) provider else "$provider · [$tags]"
+    val own = if (quality < 1 || quality == 400) "" else if (quality == 2160) "4k|2160p" else "${quality}p"
+    val rest = if (own.isEmpty()) name.trim()
+    else name.replace(Regex("(?i)([\\s|\\-]*[\\[(]?\\b($own)\\b[\\])]?)+\\s*$"), "").trim()
+    return "$top\n${rest.ifEmpty { provider }}"
+}
+
 private val camWords = Regex("(?i)(?<![a-z])(cam[ ._\\-]?rip|hd[ ._\\-]?cam|hd[ ._\\-]?ts|hdtc|tele[ ._\\-]?sync|tele[ ._\\-]?cine|pre[ ._\\-]?dvd)(?![a-z])")
 private val camTag = Regex("(?<![A-Za-z])CAM(?![A-Za-z])")
 

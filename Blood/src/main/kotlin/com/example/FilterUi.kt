@@ -16,6 +16,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import com.lagradost.cloudstream3.app
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,18 +24,30 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** A wide picture of a currently popular movie, or null when offline. */
-private suspend fun moviePicture(): Bitmap? = try {
-    val first = Database.row("cinemeta", "movie", "movie/top").firstOrNull()
-    val url = first?.let { Database.details(it.source, it.type, it.id)?.background }
-    url?.let {
-        val bytes = app.get(it).body.bytes()
-        val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
-        var sample = 1
-        while (size.outWidth / (sample * 2) >= 640) sample *= 2
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+private const val PICTURE_FILE = "blood_preview.jpg"
+
+private fun decode(bytes: ByteArray): Bitmap? {
+    val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
+    var sample = 1
+    while (size.outWidth / (sample * 2) >= 640) sample *= 2
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+}
+
+/** A wide picture of a popular anime, saved on the phone after the first download. */
+private suspend fun animePicture(context: Context): Bitmap? = try {
+    val file = File(context.filesDir, PICTURE_FILE)
+    var picture = if (file.exists()) decode(file.readBytes()) else null
+    if (picture == null) {
+        for (entry in Database.row("kitsu", "series", "anime/kitsu-anime-popular").take(5)) {
+            val url = Database.details(entry.source, entry.type, entry.id)?.background ?: continue
+            val bytes = app.get(url).body.bytes()
+            picture = decode(bytes) ?: continue
+            file.writeBytes(bytes)
+            break
+        }
     }
+    picture
 } catch (e: CancellationException) {
     throw e
 } catch (e: Throwable) {
@@ -52,21 +65,66 @@ private fun askText(
     val content = context.column()
     val field = context.input(value, hint, lines = lines)
     content.addSpaced(field)
-    screen(context, title, content, listOf(
+    popup(context, title, content, listOf(
         Action("Cancel") { it.dismiss() },
         Action(button, true) { if (done(field.text.toString())) it.dismiss() }
     ))
 }
 
+private fun pasteReply(context: Context, apply: (Look) -> Unit) {
+    askText(context, "Paste the AI reply", "", "{\"name\": ...}", 5, "Apply") { reply ->
+        val look = parseLook(reply)
+        if (look == null) toast(context, "No filter settings found in that text") else apply(look)
+        look != null
+    }
+}
+
+/** Copies the prompt for an outside AI and opens the box for its answer. */
+private fun askOutside(context: Context, wanted: String, apply: (Look) -> Unit) {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    clipboard.setPrimaryClip(ClipData.newPlainText("Blood filter prompt", askAiPrompt(wanted)))
+    toast(context, "Prompt copied. Paste it into any AI, then paste the reply here")
+    pasteReply(context, apply)
+}
+
+/** Uses the AI set up in Blood. Without one, or if it fails, falls back to copy and paste. */
+private fun askAi(context: Context, store: Store, wanted: String, apply: (Look) -> Unit) {
+    if (!HomeTopics.ready(store)) return askOutside(context, wanted, apply)
+    var job: Job? = null
+    val waiting = popup(
+        context, "Ask AI", context.label("Asking ${store.aiProvider}\u2026", 14f, GREY),
+        listOf(Action("Cancel") { job?.cancel(); it.dismiss() })
+    )
+    waiting.setOnCancelListener { job?.cancel() }
+    job = CoroutineScope(Dispatchers.Main).launch {
+        val look = try {
+            parseLook(Ai.ask(store, "Reply with only the JSON that is asked for.", askAiPrompt(wanted)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            BloodLog.error("AI filter", e)
+            null
+        }
+        waiting.dismiss()
+        if (look == null) {
+            toast(context, "The AI did not give a filter. Try another AI")
+            askOutside(context, wanted, apply)
+        } else {
+            apply(look)
+            toast(context, "Applied \"${look.name}\". Use Save as new to keep it")
+        }
+    }
+}
+
 internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
     val content = context.column()
     val preview = FilterPreview(context)
-    var picture = samplePicture()
+    var picture: Bitmap? = null
     val thumbnails = ArrayList<Pair<Look, ImageView>>()
 
     fun draw() {
         preview.show(filterMatrix(store.look))
-        sharpen(preview, store.look.sharpness)
+        enhance(preview, store.look)
     }
     fun use(look: Look) {
         store.look = look
@@ -133,8 +191,12 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
         slider("Colour strength", 0, 200, current.saturation) { look, v -> look.copy(saturation = v) }
         slider("Warmth", -50, 50, current.warmth) { look, v -> look.copy(warmth = v) }
         slider("Tint", -50, 50, current.tint) { look, v -> look.copy(tint = v) }
-        if (canSharpen) slider("Sharpness (experimental)", 0, 100, current.sharpness) { look, v -> look.copy(sharpness = v) }
-        else content.addSpaced(context.label("Sharpness needs Android 13 or newer.", 12.5f, GREY), 14)
+        if (canEnhance) {
+            slider("Gamma", 50, 150, current.gamma) { look, v -> look.copy(gamma = v) }
+            slider("Shadows", -50, 50, current.shadows) { look, v -> look.copy(shadows = v) }
+            slider("Highlights", -50, 50, current.highlights) { look, v -> look.copy(highlights = v) }
+            slider("Sharpness", 0, 100, current.sharpness) { look, v -> look.copy(sharpness = v) }
+        } else content.addSpaced(context.label("Gamma, shadows, highlights and sharpness need Android 13 or newer.", 12.5f, GREY), 14)
 
         val mine = store.savedLooks.firstOrNull { it.name == store.look.name }
         fun save(name: String, replace: String?): Boolean {
@@ -179,26 +241,20 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
                 }
             }
         ))
+        fun applyFromAi(look: Look) {
+            val used = store.savedLooks.any { it.name.equals(look.name, true) }
+            use(if (used) look.copy(name = "${look.name.take(20)} new") else look)
+            build()
+        }
         content.group("Ask AI", listOf(
-            context.item("1. Copy prompt", "Describe the look, then give the prompt to any AI") {
-                askText(context, "What look do you want?", "", "e.g. clearer dark scenes, natural skin", 3, "Copy") {
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("Blood filter prompt", askAiPrompt(it)))
-                    toast(context, "Prompt copied. Paste it into any AI")
+            context.item("Ask AI", "Describe the look you want") {
+                askText(context, "What look do you want?", "", "e.g. clearer dark scenes, natural skin", 3, "Ask") {
+                    askAi(context, store, it, ::applyFromAi)
                     true
                 }
             },
-            context.item("2. Paste AI reply", "Applies the filter. Then use Save as new") {
-                askText(context, "Paste the AI reply", "", "{\"name\": ...}", 6, "Apply") { reply ->
-                    val look = parseLook(reply)
-                    if (look == null) toast(context, "No filter settings found in that text")
-                    else {
-                        val used = store.savedLooks.any { it.name.equals(look.name, true) }
-                        use(if (used) look.copy(name = "${look.name.take(20)} new") else look)
-                        build()
-                    }
-                    look != null
-                }
+            context.item("Paste AI reply", "If you asked an AI outside Blood") {
+                pasteReply(context, ::applyFromAi)
             }
         ))
     }
@@ -211,7 +267,7 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
         isClickable = true
         setOnTouchListener { view, event ->
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { preview.show(null); sharpen(preview, 0) }
+                MotionEvent.ACTION_DOWN -> { preview.show(null); enhance(preview, null) }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { view.performClick(); draw() }
             }
             true
@@ -222,7 +278,11 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
         addSpaced(original, 6)
     }
     val job: Job = CoroutineScope(Dispatchers.Main).launch {
-        val loaded = withContext(Dispatchers.IO) { moviePicture() } ?: return@launch
+        val loaded = withContext(Dispatchers.IO) { animePicture(context.applicationContext) }
+        if (loaded == null) {
+            preview.message = "Could not load the picture"
+            return@launch
+        }
         picture = loaded
         preview.setPicture(loaded)
         thumbnails.forEach { it.second.setImageBitmap(loaded) }

@@ -583,10 +583,9 @@ class BloodProvider(private val store: Store) : MainAPI() {
     @Suppress("DEPRECATION")
     private fun label(link: ExtractorLink, provider: String, languages: Set<String>, source: String): ExtractorLink {
         if (link.javaClass != ExtractorLink::class.java) return link
-        val language = if (languages.isEmpty()) "" else "[${languages.joinToString("+")}] "
         return ExtractorLink(
             source = source,
-            name = "$provider · $language${link.name}",
+            name = sourceLabel(provider, link.name, link.quality, languages),
             url = link.url,
             referer = link.referer,
             quality = link.quality,

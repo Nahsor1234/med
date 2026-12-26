@@ -107,6 +107,39 @@ internal fun screen(
     return dialog
 }
 
+/** A compact dialog in the extension's theme, only as tall as its content. */
+internal fun popup(context: Context, title: String, content: View, actions: List<Action>): Dialog {
+    val dialog = Dialog(context)
+    dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+    val panel = context.column().apply {
+        background = context.rounded(BACKGROUND, 20).apply { setStroke(context.dp(1), EDGE) }
+        setPadding(context.dp(16), context.dp(16), context.dp(16), context.dp(12))
+    }
+    panel.addView(context.label(title, 18f, bold = true))
+    val scroll = ScrollView(context)
+    scroll.addView(content)
+    panel.addView(scroll, LinearLayout.LayoutParams(-1, -2, 1f).apply { topMargin = context.dp(10) })
+    val bar = LinearLayout(context).apply { gravity = Gravity.END }
+    actions.forEach { action ->
+        val button = context.label(action.text, 14f, bold = true).apply {
+            background = context.rounded(if (action.primary) ACCENT else CARD, 22)
+            setPadding(context.dp(16), context.dp(9), context.dp(16), context.dp(9))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { action.run(dialog) }
+        }
+        bar.addView(button, LinearLayout.LayoutParams(-2, -2).apply { marginStart = context.dp(8) })
+    }
+    panel.addSpaced(bar, 12)
+    dialog.setContentView(panel)
+    dialog.show()
+    dialog.window?.apply {
+        setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        setLayout(minOf((context.resources.displayMetrics.widthPixels * 0.9).toInt(), context.dp(420)), -2)
+    }
+    return dialog
+}
+
 internal enum class Icon { SEARCH, PROVIDERS, AI, FILTERS, PALETTE, BOLT, HOME, CLOCK, LOGS, PIN }
 
 /** Simple line icons drawn on a 24 x 24 grid. */
@@ -243,5 +276,5 @@ internal fun choose(context: Context, title: String, choices: List<String>, curr
             }
         }, 6)
     }
-    dialog = screen(context, title, content, listOf(Action("Cancel") { it.dismiss() }))
+    dialog = popup(context, title, content, listOf(Action("Cancel") { it.dismiss() }))
 }
