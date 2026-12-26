@@ -43,10 +43,15 @@ import org.json.JSONObject
 class StrictSearchPlugin : Plugin() {
     override fun load(context: Context) {
         val store = Store(context.applicationContext)
+        VideoFilter.start(context, store)
         registerMainAPI(StrictSearchProvider(store))
         // Gear button on the extension
         openSettings = { showMenu(it, store) }
         StrictLog.add("Strict Search loaded")
+    }
+
+    override fun beforeUnload() {
+        VideoFilter.stop()
     }
 }
 
@@ -98,6 +103,9 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
     private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override suspend fun search(query: String): List<SearchResponse>? {
+        if (query.trim().startsWith("ai:", ignoreCase = true)) {
+            return aiSearch(query.trim().substring(3).trim())
+        }
         val wanted = normalize(query)
         if (wanted.isBlank()) return emptyList()
 
@@ -142,6 +150,28 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
         return results
     }
 
+    /** The AI suggests titles; only those found in the databases are shown. */
+    private suspend fun aiSearch(request: String): List<SearchResponse> {
+        if (request.isBlank()) return emptyList()
+        StrictLog.add("AI SEARCH '$request' with ${store.aiProvider}")
+        val ideas = try {
+            Ai.suggest(store, request)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            StrictLog.add("AI ERROR ${e.message?.take(300)}")
+            throw ErrorLoadingException("AI: ${e.message?.take(150)}")
+        }
+        val limit = Semaphore(5)
+        val entries = coroutineScope {
+            ideas.map { idea ->
+                async { limit.withPermit { withTimeoutOrNull(10_000) { Database.lookup(idea) } } }
+            }.awaitAll()
+        }.filterNotNull().distinctBy { "${it.source}/${it.id}" }
+        StrictLog.add("DONE AI: ${ideas.size} suggested, ${entries.size} found in the database")
+        return entries.map { databaseCard(it) }
+    }
+
     private fun databaseCard(entry: Entry): SearchResponse {
         val url = "$mainUrl/db/${entry.source}/${entry.type}/${entry.id}"
         return if (entry.type == "movie") newMovieSearchResponse(entry.name, url, TvType.Movie) {
@@ -159,6 +189,7 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
             ?: throw ErrorLoadingException("Could not read the title database, try again")
         fun data(season: Int, episode: Int) = JSONObject()
             .put("t", JSONArray(info.names))
+            .put("a", JSONArray(info.seasonNames[season].orEmpty()))
             .put("y", info.year ?: 0)
             .put("m", info.movie)
             .put("s", season)
@@ -379,7 +410,7 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
         val collector = Collector(store.language, store.onlyLanguage, callback)
         // Fast, working providers go first
         val ordered = active.sortedBy { if (store.status(it.name)?.startsWith(OK) == true) 0 else 1 }
-        val limit = Semaphore(10)
+        val limit = Semaphore(store.concurrency)
 
         // Stay within the app's two minute limit
         withTimeoutOrNull(100_000) {

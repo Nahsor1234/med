@@ -32,7 +32,8 @@ class Details(
     val background: String?,
     val plot: String?,
     val genres: List<String>,
-    val episodes: List<EpisodeInfo>
+    val episodes: List<EpisodeInfo>,
+    val seasonNames: Map<Int, List<String>> = emptyMap()
 )
 
 object Database {
@@ -99,6 +100,16 @@ object Database {
         kept.sortedBy { if (" ${normalize(it.name)} " == wanted) 0 else 1 }
     }
 
+    /** The database entry for a title the AI suggested, or null. */
+    suspend fun lookup(idea: Idea): Entry? {
+        val name = normalize(idea.title)
+        val found = search(idea.title).filter { e -> e.names.any { normalize(it) == name } }
+        val sameYear = found.filter {
+            idea.year == null || it.year == null || kotlin.math.abs(it.year - idea.year) <= 1
+        }
+        return sameYear.firstOrNull { (it.type == "movie") == idea.movie } ?: sameYear.firstOrNull()
+    }
+
     suspend fun details(source: String, type: String, id: String): Details? {
         val m = json("${base(source)}/meta/$type/$id.json")?.optJSONObject("meta") ?: return null
         val name = m.text("name") ?: return null
@@ -109,13 +120,16 @@ object Database {
 
         // Other names (often Japanese) help to find the title on providers
         var names = (listOf(name) + m.optJSONArray("aliases").strings()).distinct()
+        var seasonNames = emptyMap<Int, List<String>>()
         if (source == "cinemeta" && anime) {
             val own = names.map { normalize(it) }.toSet()
-            val match = catalog("kitsu", "series", "anime/kitsu-anime-airing", name).firstOrNull { e ->
+            val related = catalog("kitsu", "series", "anime/kitsu-anime-airing", name)
+            val match = related.firstOrNull { e ->
                 (year == null || e.year == null || kotlin.math.abs(e.year - year) <= 1) &&
                     e.names.any { normalize(it) in own }
             }
             if (match != null) names = (names + match.names).distinct()
+            seasonNames = seasonAliases(names, related.map { it.names })
         }
 
         val videos = m.optJSONArray("videos")
@@ -131,7 +145,7 @@ object Database {
 
         return Details(
             names, year, type == "movie", anime, m.text("poster"), m.text("background"),
-            m.text("description"), genres, episodes
+            m.text("description"), genres, episodes, seasonNames
         )
     }
 }

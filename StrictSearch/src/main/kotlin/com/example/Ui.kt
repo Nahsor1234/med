@@ -17,6 +17,13 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.widget.CheckBox
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
+import android.widget.SeekBar
+import android.widget.EditText
+import android.text.InputType
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -35,6 +42,7 @@ private val GREY = Color.parseColor("#9AA0B0")
 private val GREEN = Color.parseColor("#4ADE80")
 private val RED = Color.parseColor("#F87171")
 private val AMBER = Color.parseColor("#FBBF24")
+private val ACCENT_LIGHT = Color.parseColor("#9AA5FF")
 
 private fun Context.dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
@@ -56,17 +64,6 @@ private fun Context.column() = LinearLayout(this).apply { orientation = LinearLa
 private fun LinearLayout.addSpaced(view: View, top: Int = 8) {
     addView(view, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(top) })
 }
-
-private fun Context.row(title: String, detail: String, detailColor: Int = GREY, onClick: () -> Unit) =
-    column().apply {
-        background = rounded(CARD)
-        setPadding(dp(16), dp(12), dp(16), dp(12))
-        addView(label(title, 16f, bold = true))
-        addView(label(detail, 13f, detailColor))
-        isClickable = true
-        isFocusable = true
-        setOnClickListener { onClick() }
-    }
 
 private class Action(val text: String, val primary: Boolean = false, val run: (Dialog) -> Unit)
 
@@ -150,37 +147,262 @@ private fun languageText(store: Store) = when {
     else -> "${store.language} first"
 }
 
+private fun Context.circle(symbol: String) = label(symbol, 18f).apply {
+    gravity = Gravity.CENTER
+    background = rounded(BACKGROUND, 22)
+}
+
+/** Icon, title and current value, with an arrow. */
+private fun Context.item(icon: String, title: String, detail: String, color: Int = GREY, onClick: () -> Unit) =
+    LinearLayout(this).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        background = rounded(CARD, 18)
+        setPadding(dp(12), dp(11), dp(14), dp(11))
+        addView(circle(icon), LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(12) })
+        val text = column().apply {
+            addView(label(title, 15.5f, bold = true))
+            addView(label(detail, 12.5f, color))
+        }
+        addView(text, LinearLayout.LayoutParams(0, -2, 1f))
+        addView(label("\u203a", 22f, GREY))
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { onClick() }
+    }
+
+private fun LinearLayout.section(name: String) =
+    addSpaced(context.label(name.uppercase(), 11.5f, ACCENT_LIGHT, true).apply { letterSpacing = 0.12f }, 16)
+
+private fun Context.hero(onlyHere: Boolean, providers: String) = column().apply {
+    background = GradientDrawable(
+        GradientDrawable.Orientation.TL_BR,
+        intArrayOf(ACCENT, Color.parseColor("#8B3FD9"))
+    ).apply { cornerRadius = dp(20).toFloat() }
+    setPadding(dp(18), dp(16), dp(18), dp(16))
+    addView(label("One search. Every source.", 17f, bold = true))
+    addView(label(providers, 13f, Color.parseColor("#E4E2FF")))
+    addView(label(if (onlyHere) "\u25cf  Active on search screen" else "\u25cb  Other rows also show", 12.5f, bold = true).apply {
+        setPadding(0, dp(8), 0, 0)
+    })
+}
+
 fun showMenu(context: Context, store: Store) {
     val content = context.column()
     fun refresh() {
         content.removeAllViews()
         val names = allProviderNames()
-        val on = names.count { it !in store.disabled }
+        val on = "${names.count { it !in store.disabled }} of ${names.size} providers on"
         val onlyHere = selectedProviders() == listOf(NAME)
+        content.addSpaced(context.hero(onlyHere, on), 0)
 
-        content.addSpaced(
-            context.row(
-                "Search screen",
-                if (onlyHere) "Only Strict Search. Tap to restore your providers"
-                else "Other rows also show. Tap to use only Strict Search",
-                if (onlyHere) GREEN else AMBER
-            ) { toggleOnlyHere(context); refresh() }
-        )
-        content.addSpaced(context.row("Providers to search", "$on of ${names.size} on") {
+        content.section("Search")
+        content.addSpaced(context.item(
+            "\uD83C\uDFAF", "Search screen",
+            if (onlyHere) "Only Strict Search. Tap to restore" else "Tap to use only Strict Search",
+            if (onlyHere) GREEN else AMBER
+        ) { toggleOnlyHere(context); refresh() })
+        content.addSpaced(context.item("\uD83E\uDDE9", "Providers", on) {
             showProviders(context, store) { refresh() }
         })
-        content.addSpaced(context.row("Source language", languageText(store)) {
+        content.addSpaced(context.item("\u2728", "AI search",
+            if (store.aiValue("key").isBlank()) "Not set up" else "${store.aiProvider}: type ai: in search",
+            if (store.aiValue("key").isBlank()) AMBER else GREEN
+        ) { showAi(context, store) { refresh() } })
+
+        content.section("Playback")
+        content.addSpaced(context.item("\uD83D\uDDE3", "Source language", languageText(store)) {
             showLanguage(context, store) { refresh() }
         })
-        content.addSpaced(context.row("Wait for results", "${store.waitSeconds} seconds") {
+        content.addSpaced(context.item("\uD83C\uDFA8", "Video colour filter",
+            FILTERS[store.filterValue("preset", 0).coerceIn(0, FILTERS.lastIndex)]) {
+            showFilter(context, store) { refresh() }
+        })
+        content.addSpaced(context.item("\u26A1", "Providers at once", "${store.concurrency} while finding sources") {
+            showConcurrency(context, store) { refresh() }
+        })
+
+        content.section("Advanced")
+        content.addSpaced(context.item("\u23F1", "Backup search wait", "${store.waitSeconds} seconds") {
             showWait(context, store) { refresh() }
         })
-        content.addSpaced(context.row("Logs", "See what happened in the last search") {
+        content.addSpaced(context.item("\uD83D\uDCCB", "Logs", "What happened, with copy") {
             showLogs(context, store)
         })
     }
     refresh()
     screen(context, "Strict Search", content, listOf(Action("Close") { it.dismiss() }))
+}
+
+private fun showConcurrency(context: Context, store: Store, saved: () -> Unit) {
+    val choices = listOf(5, 10, 15, 20).map { "$it providers" }
+    choose(context, "Providers at once", choices, "${store.concurrency} providers") {
+        store.concurrency = it.substringBefore(' ').toInt()
+        saved()
+    }
+}
+
+private fun Context.input(value: String, hint: String, secret: Boolean = false) = EditText(this).apply {
+    setText(value)
+    this.hint = hint
+    setTextColor(WHITE)
+    setHintTextColor(GREY)
+    textSize = 14f
+    background = rounded(CARD)
+    setPadding(dp(14), dp(12), dp(14), dp(12))
+    inputType = InputType.TYPE_CLASS_TEXT or
+        if (secret) InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+}
+
+private fun showAi(context: Context, store: Store, saved: () -> Unit) {
+    val content = context.column()
+    lateinit var key: EditText
+    lateinit var model: EditText
+    lateinit var taste: EditText
+    var url: EditText? = null
+    fun keep() {
+        store.setAiValue("key", key.text.toString())
+        store.setAiValue("model", model.text.toString())
+        url?.let { store.setAiValue("url", it.text.toString()) }
+        store.aiTaste = taste.text.toString()
+    }
+    // Runs a request and reports the result on screen
+    fun ask(block: suspend () -> Unit) {
+        keep()
+        CoroutineScope(Dispatchers.Main).launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                StrictLog.add("AI ERROR ${e.message?.take(300)}")
+                toast(context, "Failed: ${e.message?.take(160)}")
+            }
+        }
+    }
+    fun build() {
+        content.removeAllViews()
+        content.addSpaced(context.item("\uD83E\uDD16", "AI provider", store.aiProvider) {
+            keep()
+            choose(context, "AI provider", AI_PROVIDERS, store.aiProvider) {
+                store.aiProvider = it
+                build()
+            }
+        }, 0)
+        content.section("API key (stays on this phone)")
+        key = context.input(store.aiValue("key"), "Paste your ${store.aiProvider} key", true)
+        content.addSpaced(key)
+        url = null
+        if (store.aiProvider == "Custom") {
+            content.section("Address (OpenAI compatible)")
+            url = context.input(store.aiValue("url"), "https://example.com/v1").also { content.addSpaced(it) }
+        }
+        content.section("Model")
+        model = context.input(store.aiValue("model"), "Tap Choose model below")
+        content.addSpaced(model)
+        content.addSpaced(context.item("\uD83D\uDCE5", "Choose model", "Loads the current list") {
+            toast(context, "Loading models...")
+            ask {
+                val models = Ai.models(store)
+                check(models.isNotEmpty()) { "No models returned" }
+                choose(context, "Model", models, store.aiValue("model")) { model.setText(it) }
+            }
+        })
+        content.section("Your taste (optional)")
+        taste = context.input(store.aiTaste, "e.g. romance and comedy anime, no horror")
+        content.addSpaced(taste)
+        content.addSpaced(context.item("\uD83E\uDDEA", "Test", "Asks for a few titles") {
+            toast(context, "Asking ${store.aiProvider}...")
+            ask {
+                val ideas = Ai.suggest(store, "3 popular space movies")
+                toast(context, "Works: " + ideas.take(3).joinToString { it.title })
+            }
+        })
+        content.addSpaced(context.label(
+            "Then search: ai: romantic school anime like Toradora\nYour request and taste are sent to the provider you choose.",
+            12.5f, GREY
+        ), 12)
+    }
+    build()
+    screen(context, "AI search", content, listOf(
+        Action("Cancel") { it.dismiss() },
+        Action("Save", true) {
+            keep()
+            it.dismiss()
+            saved()
+        }
+    ))
+}
+
+private fun showFilter(context: Context, store: Store, saved: () -> Unit) {
+    val content = context.column()
+    fun set(name: String, value: Int) {
+        store.setFilterValue(name, value)
+        VideoFilter.update(store)
+    }
+    fun build() {
+        content.removeAllViews()
+        val preset = store.filterValue("preset", 0)
+        FILTERS.withIndex().chunked(3).forEach { row ->
+            val line = LinearLayout(context)
+            row.forEach { (index, name) ->
+                val chip = context.label(name, 13f, bold = index == preset).apply {
+                    gravity = Gravity.CENTER
+                    background = context.rounded(if (index == preset) ACCENT else CARD, 22)
+                    setPadding(0, context.dp(11), 0, context.dp(11))
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        set("preset", index)
+                        build()
+                    }
+                }
+                line.addView(chip, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = context.dp(6) })
+            }
+            content.addSpaced(line, 6)
+        }
+        if (preset == 0) {
+            content.addSpaced(context.label("Pick a filter to adjust it.", 13f, GREY), 14)
+            return
+        }
+        listOf(
+            listOf("Brightness", "brightness", -50, 50, 0),
+            listOf("Contrast", "contrast", 50, 150, 100),
+            listOf("Colour strength", "saturation", 0, 200, 100)
+        ).forEach { spec ->
+            val title = spec[0] as String
+            val name = spec[1] as String
+            val low = spec[2] as Int
+            val value = store.filterValue(name, spec[4] as Int)
+            val text = context.label("$title: $value", 14f, bold = true)
+            content.addSpaced(text, 16)
+            content.addSpaced(SeekBar(context).apply {
+                max = (spec[3] as Int) - low
+                progress = value - low
+                progressTintList = ColorStateList.valueOf(ACCENT)
+                thumbTintList = ColorStateList.valueOf(ACCENT)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                        if (!fromUser) return
+                        text.text = "$title: ${progress + low}"
+                        set(name, progress + low)
+                    }
+                    override fun onStartTrackingTouch(bar: SeekBar) {}
+                    override fun onStopTrackingTouch(bar: SeekBar) {}
+                })
+            })
+        }
+        content.addSpaced(context.item("\u21BA", "Reset sliders", "Back to the preset's defaults") {
+            set("brightness", 0)
+            set("contrast", 100)
+            set("saturation", 100)
+            build()
+        }, 12)
+    }
+    build()
+    screen(context, "Video colour filter", content, listOf(Action("Done", true) {
+        it.dismiss()
+        saved()
+    }))
 }
 
 private fun showProviders(context: Context, store: Store, saved: () -> Unit) {

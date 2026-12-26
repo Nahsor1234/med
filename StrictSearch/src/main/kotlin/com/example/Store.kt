@@ -36,6 +36,27 @@ class Store(context: Context) {
         get() = settings.getInt("wait_seconds", 5)
         set(value) = settings.edit().putInt("wait_seconds", value).apply()
 
+    /** Providers searched at the same time when playing. */
+    var concurrency: Int
+        get() = settings.getInt("concurrency", 10)
+        set(value) = settings.edit().putInt("concurrency", value).apply()
+
+    // Keys stay in this app's private storage on the phone
+    var aiProvider: String
+        get() = settings.getString("ai_provider", AI_PROVIDERS.first()) ?: AI_PROVIDERS.first()
+        set(value) = settings.edit().putString("ai_provider", value).apply()
+
+    fun aiValue(name: String): String = settings.getString("ai_${name}_$aiProvider", "") ?: ""
+    fun setAiValue(name: String, value: String) =
+        settings.edit().putString("ai_${name}_$aiProvider", value.trim()).apply()
+
+    var aiTaste: String
+        get() = settings.getString("ai_taste", "") ?: ""
+        set(value) = settings.edit().putString("ai_taste", value.trim()).apply()
+
+    fun filterValue(name: String, default: Int) = settings.getInt("filter_$name", default)
+    fun setFilterValue(name: String, value: Int) = settings.edit().putInt("filter_$name", value).apply()
+
     private val statuses = context.getSharedPreferences("strict_search_status", Context.MODE_PRIVATE)
     fun status(api: String): String? = statuses.getString(api, null)
     fun setStatus(api: String, value: String) = statuses.edit().putString(api, value).apply()

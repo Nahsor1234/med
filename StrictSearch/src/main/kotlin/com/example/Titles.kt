@@ -117,3 +117,25 @@ fun matchSeason(providerTitle: String, names: List<String>, season: Int): Int? {
     if (season > 1 && wanted.any { got == "$it season $season" || got == "$it s $season" }) return 1
     return if (got in wanted) season else null
 }
+
+private val ORDINALS = listOf("second", "third", "fourth", "fifth", "sixth", "seventh", "eighth")
+
+/**
+ * Some seasons have their own name ("X New" is also listed as "X 2nd Season").
+ * Returns season number to the names of the entry that says it is that season.
+ */
+fun seasonAliases(baseNames: List<String>, entries: List<List<String>>): Map<Int, List<String>> {
+    val base = baseNames.map { normalize(it) }.filter { it.isNotEmpty() }
+    val result = HashMap<Int, List<String>>()
+    for (names in entries) {
+        for (name in names.map { normalize(it) }) {
+            val rest = base.firstOrNull { name.startsWith("$it ") }?.let { name.removePrefix("$it ") } ?: continue
+            val number = Regex("^(?:season (\\d)|(\\d) ?(?:nd|rd|th) season)$").find(rest)
+                ?.let { m -> m.groupValues.drop(1).first { it.isNotEmpty() }.toInt() }
+                ?: ORDINALS.indexOfFirst { rest == "$it season" }.takeIf { it >= 0 }?.plus(2)
+                ?: continue
+            if (number > 1) result[number] = names
+        }
+    }
+    return result
+}

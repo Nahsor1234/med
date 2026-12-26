@@ -13,14 +13,23 @@ import com.lagradost.cloudstream3.fixUrl
 import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONObject
 
-class Wanted(val names: List<String>, val year: Int?, val movie: Boolean, val season: Int, val episode: Int) {
+class Wanted(
+    val names: List<String>,
+    val year: Int?,
+    val movie: Boolean,
+    val season: Int,
+    val episode: Int,
+    /** Own names of this season, such as "High School DxD New" */
+    val seasonNames: List<String> = emptyList()
+) {
     companion object {
         fun parse(data: String): Wanted {
             val o = JSONObject(data)
             val t = o.getJSONArray("t")
             return Wanted(
                 List(t.length()) { t.getString(it) }, o.optInt("y").takeIf { it > 0 },
-                o.getBoolean("m"), o.getInt("s"), o.getInt("e")
+                o.getBoolean("m"), o.getInt("s"), o.getInt("e"),
+                o.optJSONArray("a")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList()
             )
         }
     }
@@ -29,7 +38,7 @@ class Wanted(val names: List<String>, val year: Int?, val movie: Boolean, val se
 /** What to pass to the provider's loadLinks. */
 class Target(val data: String, val hint: String)
 
-private class Page(val season: Int, val title: String, val response: LoadResponse)
+private class Page(val seasons: List<Int>, val title: String, val response: LoadResponse)
 
 private typealias Guard = suspend (String, String, Long, suspend () -> Any?) -> Any?
 
@@ -48,36 +57,44 @@ class Finder(private val guard: Guard) {
 
     @Suppress("UNCHECKED_CAST")
     private suspend fun pages(api: MainAPI, wanted: Wanted): List<Page> {
-        // Main name first, then up to two other names written in Latin letters
-        val queries = (listOf(wanted.names.first()) +
-            wanted.names.drop(1).filter { n -> n.all { it.code < 0x250 } }.take(2))
+        // Main name, the season's own name, then other names in Latin letters
+        val latin = { n: String -> n.all { it.code < 0x250 } }
+        val first = (listOf(wanted.names.first()) + wanted.seasonNames.filter(latin).take(1))
             .distinctBy { normalize(it) }
-        val names = wanted.names
+        val others = wanted.names.drop(1).filter(latin).take(2)
+            .filter { o -> first.none { normalize(it) == normalize(o) } }
+        val season = wanted.season.coerceAtLeast(1)
 
-        for (query in queries) {
+        // Seasons to read from a page with this title, or null if it is something else
+        fun seasonsOf(title: String): List<Int>? =
+            if (matchSeason(title, wanted.seasonNames, 1) != null) listOf(1, season)
+            else matchSeason(title, wanted.names, season)?.let { listOf(it) }
+
+        suspend fun search(query: String): List<Pair<com.lagradost.cloudstream3.SearchResponse, List<Int>>>? {
             val results = guard(api.name, "search", 10_000) {
                 api.search(query, 1)?.items ?: emptyList<Any>()
-            } as List<com.lagradost.cloudstream3.SearchResponse>? ?: return emptyList()
-
-            val matches = results.mapNotNull { r ->
-                matchSeason(r.name, names, wanted.season.coerceAtLeast(1))?.let { r to it }
-            }.take(3)
-            if (matches.isEmpty()) continue
-
-            return matches.mapNotNull { (result, season) ->
-                val page = guard(api.name, "open", 15_000) { api.load(api.fixUrl(result.url)) } as LoadResponse?
-                    ?: return@mapNotNull null
-                val year = page.year
-                // A remake with the same name has a different year
-                val wrong = year != null && wanted.year != null &&
-                    if (wanted.movie) kotlin.math.abs(year - wanted.year) > 1 else year < wanted.year - 1
-                if (wrong) {
-                    StrictLog.add("${api.name}: skipped '${result.name}', year $year is not ${wanted.year}")
-                    null
-                } else Page(season, "${result.name} ${page.name}", page)
-            }
+            } as List<com.lagradost.cloudstream3.SearchResponse>? ?: return null
+            return results.mapNotNull { r -> seasonsOf(r.name)?.let { r to it } }
         }
-        return emptyList()
+
+        var matches = first.flatMap { search(it) ?: return emptyList() }
+        for (query in others) {
+            if (matches.isNotEmpty()) break
+            matches = search(query) ?: return emptyList()
+        }
+
+        return matches.distinctBy { it.first.url }.take(4).mapNotNull { (result, seasons) ->
+            val page = guard(api.name, "open", 15_000) { api.load(api.fixUrl(result.url)) } as LoadResponse?
+                ?: return@mapNotNull null
+            val year = page.year
+            // A remake with the same name has a different year
+            val wrong = year != null && wanted.year != null &&
+                if (wanted.movie) kotlin.math.abs(year - wanted.year) > 1 else year < wanted.year - 1
+            if (wrong) {
+                StrictLog.add("${api.name}: skipped '${result.name}', year $year is not ${wanted.year}")
+                null
+            } else Page(seasons, "${result.name} ${page.name}", page)
+        }
     }
 
     private fun targets(page: Page, wanted: Wanted): List<Target> {
@@ -95,7 +112,9 @@ class Finder(private val guard: Guard) {
             else -> emptyList()
         }
         return groups.mapNotNull { (dub, list) ->
-            val inSeason = list.filter { (it.season ?: 1) == page.season }
+            val inSeason = page.seasons.asSequence()
+                .map { number -> list.filter { (it.season ?: 1) == number } }
+                .firstOrNull { it.isNotEmpty() } ?: emptyList()
             val episode = inSeason.firstOrNull { it.episode == wanted.episode }
                 // Some providers give no numbers, only the order
                 ?: inSeason.takeIf { l -> l.all { it.episode == null } }?.getOrNull(wanted.episode - 1)
