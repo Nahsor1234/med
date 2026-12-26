@@ -38,7 +38,7 @@ import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 
 private const val NAME = "Blood"
-const val VERSION = 11
+const val VERSION = 12
 private const val PREVIOUS = "previous_providers"
 
 internal fun toast(context: Context, message: String) =

@@ -116,6 +116,7 @@ Other: `Blood/build.gradle.kts` (version, description), `build.gradle.kts` + `se
 |---|---|---|---|
 | v10 (owner approved) | Claude (Sonnet 5.6) | `Blood/` | Merged and published (PR #3), CI passed. Not tested on a phone |
 | v11 (owner approved, rows from Cinemeta/Kitsu): new filters, custom and saved filters, Ask AI prompt + paste, player Filter button, better preview, manageable Home rows, optional watch history | Claude (Sonnet 5.6) | `Blood/` | PR #4 open, CI passed. Not merged, not tested on a phone |
+| v12: fix AI "No titles in the reply" (owner log, Nemotron on Custom) | Claude (Sonnet 5.6) | `Ai.kt` | In progress on branch `v12` |
 | Phone test of v10 | owner | none | Owner reported the colour filter works |
 
 Facts from CloudStream v4.9.1 source:
