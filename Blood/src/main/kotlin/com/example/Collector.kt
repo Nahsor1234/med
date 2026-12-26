@@ -54,6 +54,6 @@ class Collector<T>(
     @Synchronized
     fun finish() {
         if (!onlyWanted || preferred == 0) flush()
-        StrictLog.add("SOURCES: $preferred $wanted, ${waiting.size} hidden, $sent shown")
+        BloodLog.add("SOURCES: $preferred $wanted, ${waiting.size} hidden, $sent shown")
     }
 }

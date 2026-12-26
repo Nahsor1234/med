@@ -46,12 +46,12 @@ object Database {
         try {
             val start = System.currentTimeMillis()
             val text = app.get(url).text
-            StrictLog.debug { "Database GET $url: ${text.length} characters in ${System.currentTimeMillis() - start} ms" }
+            BloodLog.debug { "Database GET $url: ${text.length} characters in ${System.currentTimeMillis() - start} ms" }
             JSONObject(text)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            StrictLog.add("Database ERROR ${e.javaClass.simpleName}: ${e.message?.take(150)}")
+            BloodLog.add("Database ERROR ${e.javaClass.simpleName}: ${e.message?.take(150)}")
             null
         }
     }
@@ -67,8 +67,15 @@ object Database {
 
     private suspend fun catalog(source: String, type: String, path: String, query: String): List<Entry> {
         val q = URLEncoder.encode(query, "UTF-8").replace("+", "%20")
-        val metas = json("${base(source)}/catalog/$path/search=$q.json")?.optJSONArray("metas")
-            ?: return emptyList()
+        return entries(source, type, "${base(source)}/catalog/$path/search=$q.json")
+    }
+
+    /** One home page row. */
+    suspend fun row(source: String, type: String, path: String): List<Entry> =
+        entries(source, type, "${base(source)}/catalog/$path.json").take(40)
+
+    private suspend fun entries(source: String, type: String, url: String): List<Entry> {
+        val metas = json(url)?.optJSONArray("metas") ?: return emptyList()
         return List(metas.length()) { metas.getJSONObject(it) }.mapNotNull { m ->
             val name = m.text("name") ?: return@mapNotNull null
             Entry(
@@ -99,7 +106,7 @@ object Database {
             }
             if (!double) kept.add(entry)
         }
-        StrictLog.add("Database: ${all.size} results, ${matching.size} match, ${kept.size} titles")
+        BloodLog.add("Database: ${all.size} results, ${matching.size} match, ${kept.size} titles")
         kept.sortedBy { if (" ${normalize(it.name)} " == wanted) 0 else 1 }
     }
 

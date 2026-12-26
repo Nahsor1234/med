@@ -27,8 +27,8 @@ object Ai {
     /** Opens a request and checks the status. The key only goes into a header. */
     private fun open(store: Store, path: String, body: JSONObject?): HttpURLConnection {
         val key = store.aiValue("key")
-        require(key.isNotBlank()) { "Add your ${store.aiProvider} API key in Strict Search settings" }
-        StrictLog.secret(key)
+        require(key.isNotBlank()) { "Add your ${store.aiProvider} API key in Blood settings" }
+        BloodLog.secret(key)
         val url = base(store) + path
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.connectTimeout = 15_000
@@ -50,7 +50,7 @@ object Ai {
             connection.outputStream.use { it.write(body.toString().toByteArray()) }
         }
         val code = connection.responseCode
-        StrictLog.add(
+        BloodLog.add(
             "AI HTTP $code from $url in ${System.currentTimeMillis() - start} ms, ${connection.contentType}"
         )
         if (code !in 200..299) {
@@ -67,6 +67,50 @@ object Ai {
             JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
         } finally {
             connection.disconnect()
+        }
+    }
+
+    /** Adds the chosen thinking level to a request. "Default" adds nothing. */
+    private fun addThinking(provider: String, model: String, level: String, body: JSONObject) {
+        if (level == "Default") return
+        val off = level == "Off"
+        val effort = level.lowercase(Locale.ROOT)
+        val budget = when (level) { "Low" -> 1024; "Medium" -> 4096; "High" -> 16384; else -> 0 }
+        when (provider) {
+            "Gemini" -> {
+                val config = JSONObject().put("includeThoughts", !off)
+                if ("gemini-3" in model) config.put("thinkingLevel", if (off) "minimal" else effort)
+                else config.put("thinkingBudget", budget)
+                body.put("generationConfig", JSONObject().put("thinkingConfig", config))
+            }
+            "Claude" -> {
+                if (off) body.put("thinking", JSONObject().put("type", "disabled"))
+                else body.put("max_tokens", 16000)
+                    .put("thinking", JSONObject().put("type", "adaptive").put("display", "summarized"))
+                    .put("output_config", JSONObject().put("effort", effort))
+            }
+            "OpenRouter" -> body.put("reasoning", JSONObject().put("effort", if (off) "none" else effort))
+            else -> if ("nemotron" in model.lowercase(Locale.ROOT)) {
+                body.put("chat_template_kwargs", JSONObject().put("enable_thinking", !off))
+                if (!off) body.put("reasoning_budget", budget).put("max_tokens", budget + 4096)
+            } else body.put("reasoning_effort", if (off) "none" else effort)
+        }
+    }
+
+    /** The model's thinking in one message, if the provider sends it. */
+    private fun thoughtIn(provider: String, o: JSONObject): String {
+        fun JSONObject.string(name: String) = if (isNull(name)) "" else optString(name)
+        return when (provider) {
+            "Gemini" -> o.optJSONArray("candidates").objects().firstOrNull()
+                ?.optJSONObject("content")?.optJSONArray("parts").objects()
+                .filter { it.optBoolean("thought") }.joinToString("") { it.string("text") }
+            "Claude" -> o.optJSONObject("delta")?.string("thinking")
+                ?: o.optJSONArray("content").objects().joinToString("") { it.string("thinking") }
+            else -> {
+                val choice = o.optJSONArray("choices").objects().firstOrNull()
+                val message = choice?.optJSONObject("delta") ?: choice?.optJSONObject("message")
+                message?.string("reasoning_content").orEmpty().ifEmpty { message?.string("reasoning").orEmpty() }
+            }
         }
     }
 
@@ -88,17 +132,25 @@ object Ai {
     }
 
     /** Sends the request and passes on each piece of the reply as it arrives. */
-    private suspend fun stream(store: Store, path: String, body: JSONObject, onText: (String) -> Unit): String =
+    private suspend fun stream(
+        store: Store,
+        path: String,
+        body: JSONObject,
+        onThought: (String) -> Unit,
+        onText: (String) -> Unit
+    ): String =
         withContext(Dispatchers.IO) {
             val connection = open(store, path, body)
             try {
                 val reply = StringBuilder()
                 val start = System.currentTimeMillis()
                 fun take(json: String) {
-                    StrictLog.debug { "AI RAW $json" }
-                    val piece = textIn(store.aiProvider, JSONObject(json))
+                    val message = JSONObject(json)
+                    val piece = textIn(store.aiProvider, message)
+                    val thought = thoughtIn(store.aiProvider, message)
+                    if (thought.isNotEmpty()) onThought(thought)
                     if (piece.isNotEmpty()) {
-                        if (reply.isEmpty()) StrictLog.add("AI first text after ${System.currentTimeMillis() - start} ms")
+                        if (reply.isEmpty()) BloodLog.add("AI first text after ${System.currentTimeMillis() - start} ms")
                         reply.append(piece)
                         onText(piece)
                     }
@@ -141,9 +193,14 @@ object Ai {
 
     private fun message(role: String, text: String) = JSONObject().put("role", role).put("content", text)
 
-    suspend fun suggest(store: Store, request: String, onText: (String) -> Unit = {}): List<Idea> {
+    suspend fun suggest(
+        store: Store,
+        request: String,
+        onThought: (String) -> Unit = {},
+        onText: (String) -> Unit = {}
+    ): List<Idea> {
         val model = store.aiValue("model").removePrefix("models/")
-        require(model.isNotBlank()) { "Choose a model in Strict Search AI settings" }
+        require(model.isNotBlank()) { "Choose a model in Blood AI settings" }
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())
         val system = systemPrompt(today, store.language, store.aiTaste)
 
@@ -170,19 +227,37 @@ object Ai {
                 )
             }
         }
-        StrictLog.add("AI SENT to ${store.aiProvider}, model $model\n${body.toString(2)}")
+        val level = store.thinking
+        val plain = body.toString()
+        addThinking(store.aiProvider, model, level, body)
+        BloodLog.add("AI SENT to ${store.aiProvider}, model $model, thinking $level\nRequest: $request")
+        BloodLog.debug { "AI instructions\n$system" }
 
         val started = System.currentTimeMillis()
-        val live = StrictLog.live("AI REPLY\n")
+        // Entries are created when the first text of each kind arrives
+        var thoughts: BloodLog.Live? = null
+        var answer: BloodLog.Live? = null
+        suspend fun send(content: JSONObject) = stream(store, path, content, {
+            (thoughts ?: BloodLog.live("AI THINKING\n").also { live -> thoughts = live }).append(it)
+            onThought(it)
+        }) {
+            (answer ?: BloodLog.live("AI REPLY\n").also { live -> answer = live }).append(it)
+            onText(it)
+        }
         val reply = try {
-            stream(store, path, body) {
-                live.append(it)
-                onText(it)
+            try {
+                send(body)
+            } catch (e: IllegalStateException) {
+                val refused = e.message?.let { it.startsWith("HTTP 400") || it.startsWith("HTTP 422") } == true
+                if (!refused || level == "Default") throw e
+                BloodLog.add("AI skipped thinking $level: the model refused it, trying without. ${e.message?.take(300)}")
+                send(JSONObject(plain))
             }
         } finally {
-            live.done()
+            thoughts?.done()
+            answer?.done()
         }
-        StrictLog.add("AI finished: ${reply.length} characters in ${System.currentTimeMillis() - started} ms")
+        BloodLog.add("AI finished: ${reply.length} characters in ${System.currentTimeMillis() - started} ms")
         return parseIdeas(reply).also {
             check(it.isNotEmpty()) { "No titles in the reply, try another model or wording" }
         }

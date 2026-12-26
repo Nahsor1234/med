@@ -20,7 +20,7 @@ fun matchesLog(message: String, filter: String, text: String): Boolean {
     return when (filter) {
         "Problems" -> logLevel(message) != 'I'
         "AI" -> starts("AI")
-        "Search" -> starts("SEARCH", "DONE", "OPEN", "Database") || ": search " in first || ": open " in first
+        "Search" -> starts("SEARCH", "DONE", "OPEN", "Database", "HOME") || ": search " in first || ": open " in first
         "Sources" -> starts("PLAY", "FIND", "LINK", "SOURCES") || ": sources " in first
         "Video" -> starts("VIDEO")
         else -> true

@@ -16,8 +16,27 @@ const val SLOW = "Too slow"
 
 /** Settings, and which provider pages belong to each merged card. */
 class Store(context: Context) {
-    private val settings = context.getSharedPreferences("strict_search", Context.MODE_PRIVATE)
-    private val titles = context.getSharedPreferences("strict_search_titles", Context.MODE_PRIVATE)
+    init {
+        // Settings saved under the earlier name are copied once, including API keys
+        for ((old, new) in listOf("strict" + "_search" to "blood", "strict" + "_search_status" to "blood_status")) {
+            val from = context.getSharedPreferences(old, Context.MODE_PRIVATE).all
+            val to = context.getSharedPreferences(new, Context.MODE_PRIVATE)
+            if (from.isEmpty() || to.all.isNotEmpty()) continue
+            val edit = to.edit()
+            from.forEach { (key, value) ->
+                when (value) {
+                    is String -> edit.putString(key, value)
+                    is Boolean -> edit.putBoolean(key, value)
+                    is Int -> edit.putInt(key, value)
+                    is Set<*> -> edit.putStringSet(key, value.filterIsInstance<String>().toSet())
+                }
+            }
+            edit.apply()
+        }
+    }
+
+    private val settings = context.getSharedPreferences("blood", Context.MODE_PRIVATE)
+    private val titles = context.getSharedPreferences("blood_titles", Context.MODE_PRIVATE)
 
     var language: String
         get() = settings.getString("language", "Hindi") ?: "Hindi"
@@ -54,6 +73,12 @@ class Store(context: Context) {
         get() = settings.getBoolean("verbose", false)
         set(value) = settings.edit().putBoolean("verbose", value).apply()
 
+    /** Saved for each provider and model. */
+    var thinking: String
+        get() = aiValue("thinking_" + aiValue("model"))
+            .takeIf { it in THINKING_LEVELS } ?: THINKING_LEVELS.first()
+        set(value) = setAiValue("thinking_" + aiValue("model"), value)
+
     var aiTaste: String
         get() = settings.getString("ai_taste", "") ?: ""
         set(value) = settings.edit().putString("ai_taste", value.trim()).apply()
@@ -61,7 +86,7 @@ class Store(context: Context) {
     fun filterValue(name: String, default: Int) = settings.getInt("filter_$name", default)
     fun setFilterValue(name: String, value: Int) = settings.edit().putInt("filter_$name", value).apply()
 
-    private val statuses = context.getSharedPreferences("strict_search_status", Context.MODE_PRIVATE)
+    private val statuses = context.getSharedPreferences("blood_status", Context.MODE_PRIVATE)
     fun status(api: String): String? = statuses.getString(api, null)
     fun setStatus(api: String, value: String) = statuses.edit().putString(api, value).apply()
 

@@ -3,6 +3,8 @@ package com.example
 
 val AI_PROVIDERS = listOf("Gemini", "OpenAI", "Claude", "OpenRouter", "Groq", "Custom")
 
+val THINKING_LEVELS = listOf("Default", "Off", "Low", "Medium", "High")
+
 class Idea(val title: String, val year: Int?, val movie: Boolean)
 
 fun systemPrompt(today: String, language: String, taste: String): String = buildString {
