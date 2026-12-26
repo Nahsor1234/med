@@ -7,6 +7,7 @@ import java.util.Locale
 /** "Ranma ½", "Ranma½" and "Ranma 1/2" all become "ranma 12" */
 fun normalize(title: String): String {
     val flat = Normalizer.normalize(title, Normalizer.Form.NFKC)
+        .replace('×', 'x') // "D×D" is typed as "DxD"
         .lowercase(Locale.ROOT)
         .replace(Regex("(?<=\\d)[/\u2044](?=\\d)"), "")
     return Regex("[\\p{L}\\p{M}]+|\\p{N}+")
@@ -23,7 +24,12 @@ private const val WEAK =
 private val strongWord = Regex("(?i)\\b($STRONG)\\b")
 private val tagWord = Regex("(?i)\\b($STRONG|$WEAK)\\b")
 private val trailingTags = Regex("(?i)(?:[\\s\\-|:+,&]+(?:$STRONG|$WEAK))+[\\s\\-|:]*$")
-private val seasonOne = Regex("(?i)[\\s\\-|:(\\[]*\\b(season\\s*0?1|s01)\\b[)\\]]?\\s*$")
+private val seasonOne = Regex("(?i)[\\s\\-|:(\\[•]*\\b(season\\s*0?1|s0?1)\\b[)\\]]?\\s*$")
+// Everything from here on describes the file, not the title
+private val releaseStart = Regex(
+    "(?i)([\\[{]|\\|\\||\\b(dual|multi)[ \\-]?audio\\b|\\b(480p|720p|1080p|2160p|web-?dl|webrip|bluray|hdrip)\\b|" +
+        "\\b(hindi|english|tamil|telugu)[ \\-]?(dubbed|dub)\\b|\\banime series\\b)"
+)
 
 /** Removes release tags so the same title from different providers matches. */
 fun cleanTitle(raw: String): CleanTitle {
@@ -37,6 +43,14 @@ fun cleanTitle(raw: String): CleanTitle {
             tagWord.containsMatchIn(inside) -> " "
             inside.matches(Regex("(?i)(season\\s*0?1|s01)")) -> " "
             else -> match.value
+        }
+    }
+    releaseStart.find(t)?.let {
+        val before = t.substring(0, it.range.first)
+        // Keep the whole name if nothing would be left
+        if (before.any { c -> c.isLetterOrDigit() }) {
+            t = before.replace(Regex("(?i)(\\s+(hindi|english|tamil|telugu))+[\\s\\-|:(]*$"), "")
+                .trimEnd(' ', '-', '|', ':', '(', '•', '+', ',')
         }
     }
     // Cut a trailing tag run only if it has a clear release tag,
@@ -89,4 +103,17 @@ fun <T> mergeEpisodes(sources: List<List<Numbered<T>>>): Map<Pair<Int, Int>, Lis
         .toList()
         .sortedWith(compareBy({ it.first.first }, { it.first.second }))
         .toMap()
+}
+
+/**
+ * Does a provider's title mean this database title? Exact names only, so
+ * "High School DxD New" is not taken for "High School DxD".
+ * Returns the season to read from the provider page, or null for no match.
+ */
+fun matchSeason(providerTitle: String, names: List<String>, season: Int): Int? {
+    val got = normalize(cleanTitle(providerTitle).title)
+    val wanted = names.map { normalize(it) }.filter { it.isNotEmpty() }
+    // A page for one season only, e.g. "X Season 2" or "X S2"
+    if (season > 1 && wanted.any { got == "$it season $season" || got == "$it s $season" }) return 1
+    return if (got in wanted) season else null
 }

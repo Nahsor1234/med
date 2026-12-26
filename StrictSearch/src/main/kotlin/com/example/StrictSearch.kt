@@ -23,9 +23,10 @@ import com.lagradost.cloudstream3.newTvSeriesSearchResponse
 import com.lagradost.cloudstream3.plugins.CloudstreamPlugin
 import com.lagradost.cloudstream3.plugins.Plugin
 import com.lagradost.cloudstream3.utils.ExtractorLink
-import java.util.Collections
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.SupervisorJob
@@ -99,6 +100,13 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
     override suspend fun search(query: String): List<SearchResponse>? {
         val wanted = normalize(query)
         if (wanted.isBlank()) return emptyList()
+
+        val entries = withTimeoutOrNull(8_000) { Database.search(query) }.orEmpty()
+        if (entries.isNotEmpty()) {
+            StrictLog.add("DONE '$query': ${entries.size} titles from the database")
+            return entries.map { databaseCard(it) }
+        }
+        StrictLog.add("Nothing in the database for '$query', asking providers")
         val others = providers()
         val wait = store.waitSeconds
         StrictLog.add("SEARCH '$query' in ${others.size} providers, waiting $wait s")
@@ -132,6 +140,54 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
         val pending = jobs.count { it.isActive }
         StrictLog.add("DONE '$query': ${found.size} matches as ${results.size} cards, $pending still searching")
         return results
+    }
+
+    private fun databaseCard(entry: Entry): SearchResponse {
+        val url = "$mainUrl/db/${entry.source}/${entry.type}/${entry.id}"
+        return if (entry.type == "movie") newMovieSearchResponse(entry.name, url, TvType.Movie) {
+            posterUrl = entry.poster
+            year = entry.year
+        } else newTvSeriesSearchResponse(entry.name, url, TvType.TvSeries) {
+            posterUrl = entry.poster
+            year = entry.year
+        }
+    }
+
+    private suspend fun loadFromDatabase(url: String): LoadResponse {
+        val parts = url.removePrefix("$mainUrl/db/").split("/", limit = 3)
+        val info = Database.details(parts[0], parts[1], parts[2])
+            ?: throw ErrorLoadingException("Could not read the title database, try again")
+        fun data(season: Int, episode: Int) = JSONObject()
+            .put("t", JSONArray(info.names))
+            .put("y", info.year ?: 0)
+            .put("m", info.movie)
+            .put("s", season)
+            .put("e", episode)
+            .toString()
+
+        fun LoadResponse.details() {
+            posterUrl = info.poster
+            backgroundPosterUrl = info.background
+            plot = info.plot
+            tags = info.genres
+            year = info.year
+        }
+
+        StrictLog.add("OPEN '${info.names.first()}': ${info.episodes.size} episodes, names: ${info.names.joinToString(" | ")}")
+        return if (info.movie) newMovieLoadResponse(info.names.first(), url, TvType.Movie, data(0, 0)) {
+            details()
+        } else newTvSeriesLoadResponse(
+            info.names.first(), url, if (info.anime) TvType.Anime else TvType.TvSeries,
+            info.episodes.map { e ->
+                newEpisode(data(e.season, e.episode), {
+                    season = e.season
+                    episode = e.episode
+                    name = e.name
+                    posterUrl = e.poster
+                    description = e.plot
+                }, false)
+            }
+        ) { details() }
     }
 
     /** Groups results by title and remembers the provider pages of each card. */
@@ -202,6 +258,7 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
     // ---- load: combine the title pages ----
 
     override suspend fun load(url: String): LoadResponse? {
+        if (url.startsWith("$mainUrl/db/")) return loadFromDatabase(url)
         val title = store.title(url) ?: throw ErrorLoadingException("Search for this title again")
         val apis = providers().associateBy { it.name }
 
@@ -310,57 +367,76 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
 
     // ---- sources: all providers, preferred language first ----
 
+    private val finder = Finder { api, step, ms, block -> guarded(api, step, ms, block) }
+
     override suspend fun loadLinks(
         data: String,
         isCasting: Boolean,
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ): Boolean {
-        val entries = JSONArray(data).let { array -> List(array.length()) { array.getJSONObject(it) } }
-        val apis = providers().associateBy { it.name }
-        val wanted = store.language
-        val onlyWanted = store.onlyLanguage
-        val seen = Collections.synchronizedSet(HashSet<String>())
-        val others = Collections.synchronizedList(ArrayList<ExtractorLink>())
-        var preferred = 0
-        var sent = 0
-        val lock = Any()
+        val active = providers()
+        val collector = Collector(store.language, store.onlyLanguage, callback)
+        // Fast, working providers go first
+        val ordered = active.sortedBy { if (store.status(it.name)?.startsWith(OK) == true) 0 else 1 }
+        val limit = Semaphore(10)
 
-        fun send(link: ExtractorLink) = synchronized(lock) {
-            sent++
-            callback(link)
-        }
-
-        coroutineScope {
-            entries.map { entry ->
-                async {
-                    val api = apis[entry.getString("a")] ?: return@async
-                    val titleHint = entry.getString("h")
-                    var count = 0
-                    guarded(api.name, "sources", 45_000) {
-                        api.loadLinks(entry.getString("d"), isCasting, subtitleCallback) { link ->
-                            if (seen.add(link.url.ifEmpty { link.name })) {
-                                count++
-                                val found = languagesOf(link.name, titleHint)
-                                val labelled = label(link, api.name, found)
-                                if (wanted in found) {
-                                    synchronized(lock) { preferred++ }
-                                    send(labelled)
-                                } else if (wanted == OFF) send(labelled)
-                                else others.add(labelled)
+        // Stay within the app's two minute limit
+        withTimeoutOrNull(100_000) {
+            coroutineScope {
+                val release = launch {
+                    delay(8_000)
+                    collector.releaseIfNothingPreferred()
+                }
+                val jobs = if (data.startsWith("{")) {
+                    val wanted = Wanted.parse(data)
+                    ordered.map { api ->
+                        launch {
+                            limit.withPermit {
+                                finder.find(api, wanted).forEach {
+                                    loadFrom(api, it.data, it.hint, isCasting, subtitleCallback, collector)
+                                }
                             }
                         }
                     }
-                    StrictLog.add("${api.name}: $count sources")
+                } else {
+                    // Cards made from provider results already hold the pages
+                    val apis = active.associateBy { it.name }
+                    val entries = JSONArray(data).let { a -> List(a.length()) { a.getJSONObject(it) } }
+                    entries.mapNotNull { entry ->
+                        val api = apis[entry.getString("a")] ?: return@mapNotNull null
+                        launch {
+                            limit.withPermit {
+                                loadFrom(api, entry.getString("d"), entry.getString("h"), isCasting, subtitleCallback, collector)
+                            }
+                        }
+                    }
                 }
-            }.awaitAll()
+                jobs.joinAll()
+                release.cancel()
+            }
         }
+        collector.finish()
+        return collector.sent > 0
+    }
 
-        // "Only" mode still shows everything when nothing matches the language
-        val rest = synchronized(others) { others.toList() }
-        if (!onlyWanted || preferred == 0) rest.forEach { send(it) }
-        StrictLog.add("SOURCES: $preferred $wanted, ${rest.size} other or unknown, $sent shown")
-        return sent > 0
+    private suspend fun loadFrom(
+        api: MainAPI,
+        data: String,
+        titleHint: String,
+        isCasting: Boolean,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        collector: Collector
+    ) {
+        var count = 0
+        guarded(api.name, "sources", 40_000) {
+            api.loadLinks(data, isCasting, subtitleCallback) { link ->
+                count++
+                val found = languagesOf(link.name, titleHint)
+                collector.add(api.name, link.url.ifEmpty { link.name }, label(link, api.name, found), found)
+            }
+        }
+        StrictLog.add("${api.name}: $count sources")
     }
 
     // Only plain links are renamed; special kinds (DRM, playlist) stay untouched
