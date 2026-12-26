@@ -4,6 +4,16 @@ import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import java.util.Locale
+import java.util.Date
+import java.text.SimpleDateFormat
+import android.text.TextWatcher
+import android.text.Editable
+import android.provider.MediaStore
+import android.os.Looper
+import android.os.Handler
+import android.os.Build
+import android.content.ContentValues
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
@@ -32,23 +42,27 @@ import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 
 private const val NAME = "Strict Search"
+const val VERSION = 7
 private const val PREVIOUS = "previous_providers"
 
-private val BACKGROUND = Color.parseColor("#14161C")
-private val CARD = Color.parseColor("#20232D")
-private val ACCENT = Color.parseColor("#4B5BF0")
-private val WHITE = Color.parseColor("#F2F3F7")
-private val GREY = Color.parseColor("#9AA0B0")
-private val GREEN = Color.parseColor("#4ADE80")
-private val RED = Color.parseColor("#F87171")
-private val AMBER = Color.parseColor("#FBBF24")
-private val ACCENT_LIGHT = Color.parseColor("#9AA5FF")
+// Deep teal theme
+private val BACKGROUND = Color.parseColor("#0B1312")
+private val CARD = Color.parseColor("#15211F")
+private val EDGE = Color.parseColor("#243632")
+private val ACCENT = Color.parseColor("#0F8F7E")
+private val WHITE = Color.parseColor("#ECF6F3")
+private val GREY = Color.parseColor("#8CA6A0")
+private val GREEN = Color.parseColor("#86EFAC")
+private val RED = Color.parseColor("#FB7185")
+private val AMBER = Color.parseColor("#FCD34D")
+private val ACCENT_LIGHT = Color.parseColor("#5EEAD4")
 
 private fun Context.dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
 private fun Context.rounded(color: Int, radius: Int = 14) = GradientDrawable().apply {
     setColor(color)
     cornerRadius = dp(radius).toFloat()
+    if (color == CARD) setStroke(dp(1), EDGE)
 }
 
 private fun Context.label(value: CharSequence, size: Float, color: Int = WHITE, bold: Boolean = false) =
@@ -68,7 +82,13 @@ private fun LinearLayout.addSpaced(view: View, top: Int = 8) {
 private class Action(val text: String, val primary: Boolean = false, val run: (Dialog) -> Unit)
 
 /** Dark panel: title, scrolling content, buttons at the bottom. */
-private fun screen(context: Context, title: String, content: View, actions: List<Action>): Dialog {
+private fun screen(
+    context: Context,
+    title: String,
+    content: View,
+    actions: List<Action>,
+    header: View? = null
+): Dialog {
     val dialog = Dialog(context)
     dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
     val panel = context.column().apply {
@@ -76,7 +96,9 @@ private fun screen(context: Context, title: String, content: View, actions: List
         setPadding(context.dp(18), context.dp(18), context.dp(18), context.dp(14))
     }
     panel.addView(context.label(title, 22f, bold = true))
-    val maxHeight = (context.resources.displayMetrics.heightPixels * 0.62).toInt()
+    header?.let { panel.addSpaced(it, 10) }
+    val part = if (header == null) 0.62 else 0.40
+    val maxHeight = (context.resources.displayMetrics.heightPixels * part).toInt()
     val scroll = object : ScrollView(context) {
         override fun onMeasure(width: Int, height: Int) =
             super.onMeasure(width, MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST))
@@ -176,11 +198,11 @@ private fun LinearLayout.section(name: String) =
 private fun Context.hero(onlyHere: Boolean, providers: String) = column().apply {
     background = GradientDrawable(
         GradientDrawable.Orientation.TL_BR,
-        intArrayOf(ACCENT, Color.parseColor("#8B3FD9"))
+        intArrayOf(ACCENT, Color.parseColor("#0A4F63"))
     ).apply { cornerRadius = dp(20).toFloat() }
     setPadding(dp(18), dp(16), dp(18), dp(16))
     addView(label("One search. Every source.", 17f, bold = true))
-    addView(label(providers, 13f, Color.parseColor("#E4E2FF")))
+    addView(label(providers, 13f, Color.parseColor("#D3F5EE")))
     addView(label(if (onlyHere) "\u25cf  Active on search screen" else "\u25cb  Other rows also show", 12.5f, bold = true).apply {
         setPadding(0, dp(8), 0, 0)
     })
@@ -225,7 +247,7 @@ fun showMenu(context: Context, store: Store) {
         content.addSpaced(context.item("\u23F1", "Backup search wait", "${store.waitSeconds} seconds") {
             showWait(context, store) { refresh() }
         })
-        content.addSpaced(context.item("\uD83D\uDCCB", "Logs", "What happened, with copy") {
+        content.addSpaced(context.item("\uD83D\uDCCB", "Logs", "Live, with filters, copy and save") {
             showLogs(context, store)
         })
     }
@@ -310,13 +332,41 @@ private fun showAi(context: Context, store: Store, saved: () -> Unit) {
         content.section("Your taste (optional)")
         taste = context.input(store.aiTaste, "e.g. romance and comedy anime, no horror")
         content.addSpaced(taste)
-        content.addSpaced(context.item("\uD83E\uDDEA", "Test", "Asks for a few titles") {
-            toast(context, "Asking ${store.aiProvider}...")
+        content.section("Try it")
+        val question = context.input("", "3 popular space movies")
+        content.addSpaced(question)
+        val answer = context.label("", 12.5f).apply {
+            typeface = Typeface.MONOSPACE
+            background = context.rounded(CARD)
+            setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
+            visibility = View.GONE
+        }
+        content.addSpaced(context.item("\uD83E\uDDEA", "Test", "Shows the reply as it arrives") {
+            answer.visibility = View.VISIBLE
+            answer.setTextColor(WHITE)
+            answer.text = "Asking ${store.aiProvider}...\n"
+            var first = true
             ask {
-                val ideas = Ai.suggest(store, "3 popular space movies")
-                toast(context, "Works: " + ideas.take(3).joinToString { it.title })
+                try {
+                    val request = question.text.toString().ifBlank { "3 popular space movies" }
+                    val ideas = Ai.suggest(store, request) { piece ->
+                        answer.post {
+                            if (first) answer.text = ""
+                            first = false
+                            answer.append(piece)
+                        }
+                    }
+                    answer.post { answer.append("\n\nWorks: ${ideas.size} titles read") }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    answer.setTextColor(RED)
+                    answer.text = "${e.message?.take(500)}"
+                    throw e
+                }
             }
         })
+        content.addSpaced(answer)
         content.addSpaced(context.label(
             "Then search: ai: romantic school anime like Toradora\nYour request and taste are sent to the provider you choose.",
             12.5f, GREY
@@ -335,12 +385,23 @@ private fun showAi(context: Context, store: Store, saved: () -> Unit) {
 
 private fun showFilter(context: Context, store: Store, saved: () -> Unit) {
     val content = context.column()
+    val preview = FilterPreview(context)
+    fun draw() = preview.show(
+        filterMatrix(
+            store.filterValue("preset", 0).coerceIn(0, FILTERS.lastIndex),
+            store.filterValue("brightness", 0),
+            store.filterValue("contrast", 100),
+            store.filterValue("saturation", 100)
+        )
+    )
     fun set(name: String, value: Int) {
         store.setFilterValue(name, value)
         VideoFilter.update(store)
+        draw()
     }
     fun build() {
         content.removeAllViews()
+        draw()
         val preset = store.filterValue("preset", 0)
         FILTERS.withIndex().chunked(3).forEach { row ->
             val line = LinearLayout(context)
@@ -399,10 +460,14 @@ private fun showFilter(context: Context, store: Store, saved: () -> Unit) {
         }, 12)
     }
     build()
+    val top = context.column().apply {
+        addView(preview, LinearLayout.LayoutParams(-1, context.dp(170)))
+        addView(context.label("Sample picture. Drag the line to compare.", 12f, GREY))
+    }
     screen(context, "Video colour filter", content, listOf(Action("Done", true) {
         it.dismiss()
         saved()
-    }))
+    }), top)
 }
 
 private fun showProviders(context: Context, store: Store, saved: () -> Unit) {
@@ -484,60 +549,149 @@ private fun showWait(context: Context, store: Store, saved: () -> Unit) {
     }
 }
 
+/** Versions, device and settings: what is needed to find a fault. Never the API key. */
+private fun diagnostics(context: Context, store: Store): String {
+    val app = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
+    val providers = allProviderNames().joinToString("\n") { name ->
+        "  $name: ${if (name in store.disabled) "off" else store.status(name) ?: "not searched"}"
+    }
+    return """
+        |Strict Search $VERSION | CloudStream $app | Android ${Build.VERSION.RELEASE} (${Build.VERSION.SDK_INT}) | ${Build.MANUFACTURER} ${Build.MODEL}
+        |Language: ${languageText(store)} | at once: ${store.concurrency} | wait: ${store.waitSeconds} s
+        |AI: ${store.aiProvider}, model '${store.aiValue("model")}', key ${if (store.aiValue("key").isBlank()) "not set" else "set"}
+        |Filter: ${FILTERS[store.filterValue("preset", 0).coerceIn(0, FILTERS.lastIndex)]}, brightness ${store.filterValue("brightness", 0)}, contrast ${store.filterValue("contrast", 100)}, colour ${store.filterValue("saturation", 100)}
+        |Selected search providers: ${selectedProviders()?.joinToString() ?: "unknown"}
+        |Providers:
+    """.trimMargin() + "\n" + providers
+}
+
+private fun fullReport(context: Context, store: Store): String {
+    val previous = StrictLog.previous()
+    return diagnostics(context, store) +
+        (if (previous.isBlank()) "" else "\n\n===== PREVIOUS APP RUN =====\n$previous") +
+        "\n\n===== THIS RUN =====\n" + StrictLog.text()
+}
+
+/** Writes the whole log into the phone's Downloads folder. */
+private fun saveLog(context: Context, store: Store) {
+    if (Build.VERSION.SDK_INT < 29) {
+        toast(context, "Saving needs Android 10 or newer, use Copy")
+        return
+    }
+    try {
+        val time = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date())
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, "strict-search-log-$time.txt")
+            put(MediaStore.Downloads.MIME_TYPE, "text/plain")
+        }
+        val resolver = context.contentResolver
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: error("No file created")
+        resolver.openOutputStream(uri)?.use { it.write(fullReport(context, store).toByteArray()) }
+            ?: error("File not writable")
+        toast(context, "Saved in Downloads: strict-search-log-$time.txt")
+    } catch (e: Throwable) {
+        StrictLog.error("Saving the log", e)
+        toast(context, "Could not save, use Copy")
+    }
+}
+
 private fun showLogs(context: Context, store: Store) {
-    val names = allProviderNames().filter { it !in store.disabled }
-    val statuses = names.mapNotNull { store.status(it) }
-    val report = "Selected search providers: " +
-        (selectedProviders()?.joinToString() ?: "unknown") + "\n\n" + StrictLog.text()
+    var filter = LOG_FILTERS.first()
+    var shownChanges = -1
 
-    val summary = LinearLayout(context)
-    listOf(
-        Triple("Working", statuses.count { it.startsWith(OK) }, GREEN),
-        Triple("Failed", statuses.count { it == FAILED }, RED),
-        Triple("Too slow", statuses.count { it == SLOW }, AMBER)
-    ).forEach { (name, count, color) ->
-        val box = context.column().apply {
-            background = context.rounded(CARD)
-            gravity = Gravity.CENTER
-            setPadding(0, context.dp(8), 0, context.dp(8))
-            addView(context.label("$count", 20f, color, true).apply { gravity = Gravity.CENTER })
-            addView(context.label(name, 12f, GREY).apply { gravity = Gravity.CENTER })
-        }
-        summary.addView(box, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = context.dp(6) })
-    }
-
-    val colored = SpannableStringBuilder()
-    StrictLog.text().ifEmpty { "No logs yet. Search for something first." }.lines().forEach { line ->
-        val color = when {
-            "ERROR" in line || "Cannot" in line -> RED
-            "TIMEOUT" in line -> AMBER
-            "SEARCH" in line || "DONE" in line || "OPEN" in line || "SOURCES" in line -> GREEN
-            else -> WHITE
-        }
-        val start = colored.length
-        colored.append(line).append("\n\n")
-        colored.setSpan(ForegroundColorSpan(color), start, colored.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-    }
-
-    val content = context.column()
-    content.addSpaced(summary, 0)
-    content.addSpaced(context.label(colored, 12f).apply {
+    val output = context.label("", 11.5f).apply {
         typeface = Typeface.MONOSPACE
         setTextIsSelectable(true)
         background = context.rounded(CARD)
         setPadding(context.dp(12), context.dp(12), context.dp(12), context.dp(4))
-    }, 10)
+    }
+    val count = context.label("", 12f, GREY)
+    val search = context.input("", "Find text, e.g. a provider name")
+    val chips = context.column()
 
-    screen(context, "Logs", content, listOf(
+    fun render() {
+        shownChanges = StrictLog.changes
+        val matching = StrictLog.entries(filter, search.text.toString())
+        // Newest first; only part is drawn so the screen stays quick
+        val visible = matching.takeLast(300).asReversed()
+        count.text = "${matching.size} entries, newest first" +
+            if (matching.size > visible.size) " (showing ${visible.size}, Save file has all)" else ""
+        val colored = SpannableStringBuilder()
+        visible.forEach { entry ->
+            val message = entry.substringAfter("  ")
+            val color = when {
+                logLevel(message) == 'E' -> RED
+                logLevel(message) == 'W' -> AMBER
+                message.startsWith("AI") -> ACCENT_LIGHT
+                message.startsWith("DONE") || message.startsWith("SOURCES") -> GREEN
+                else -> WHITE
+            }
+            val start = colored.length
+            colored.append(entry.take(3000)).append("\n\n")
+            colored.setSpan(ForegroundColorSpan(color), start, colored.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        output.text = if (visible.isEmpty()) "Nothing here yet." else colored
+    }
+
+    fun buildChips() {
+        chips.removeAllViews()
+        LOG_FILTERS.chunked(3).forEach { row ->
+            val line = LinearLayout(context)
+            row.forEach { name ->
+                val chip = context.label(name, 12.5f, bold = name == filter).apply {
+                    gravity = Gravity.CENTER
+                    background = context.rounded(if (name == filter) ACCENT else CARD, 20)
+                    setPadding(0, context.dp(7), 0, context.dp(7))
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        filter = name
+                        buildChips()
+                        render()
+                    }
+                }
+                line.addView(chip, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = context.dp(6) })
+            }
+            chips.addSpaced(line, 6)
+        }
+    }
+    buildChips()
+    search.addTextChangedListener(object : TextWatcher {
+        override fun afterTextChanged(s: Editable?) = render()
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+    })
+    render()
+
+    val top = context.column().apply {
+        addView(chips)
+        addSpaced(search)
+        addSpaced(count, 6)
+    }
+    val dialog = screen(context, "Logs (live)", output, listOf(
         Action("Clear") {
             StrictLog.clear()
-            it.dismiss()
+            render()
         },
+        Action("Save file") { saveLog(context, store) },
         Action("Close") { it.dismiss() },
         Action("Copy", true) {
+            val report = diagnostics(context, store) + "\n\nFilter: $filter\n" +
+                newest(StrictLog.entries(filter, search.text.toString()).joinToString("\n"), 100_000)
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             clipboard.setPrimaryClip(ClipData.newPlainText("Strict Search logs", report))
             toast(context, "Logs copied")
         }
-    ))
+    ), top)
+
+    // Redraw while new entries arrive
+    val handler = Handler(Looper.getMainLooper())
+    handler.post(object : Runnable {
+        override fun run() {
+            if (!dialog.isShowing) return
+            if (shownChanges != StrictLog.changes) render()
+            handler.postDelayed(this, 700)
+        }
+    })
 }

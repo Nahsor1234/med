@@ -1,0 +1,33 @@
+// Sorting log entries (no Android types)
+package com.example
+
+val LOG_FILTERS = listOf("All", "Problems", "AI", "Search", "Sources", "Video")
+
+/** 'E' error, 'W' warning, 'I' normal */
+fun logLevel(message: String): Char {
+    val first = message.substringBefore('\n')
+    return when {
+        " ERROR" in first || first.startsWith("ERROR") || "Cannot" in first -> 'E'
+        "TIMEOUT" in first || "skipped" in first || "Skipped" in first -> 'W'
+        else -> 'I'
+    }
+}
+
+fun matchesLog(message: String, filter: String, text: String): Boolean {
+    if (text.isNotBlank() && !message.contains(text.trim(), ignoreCase = true)) return false
+    val first = message.substringBefore('\n')
+    fun starts(vararg words: String) = words.any { first.startsWith(it) }
+    return when (filter) {
+        "Problems" -> logLevel(message) != 'I'
+        "AI" -> starts("AI")
+        "Search" -> starts("SEARCH", "DONE", "OPEN", "Database") || ": search " in first || ": open " in first
+        "Sources" -> starts("PLAY", "FIND", "LINK", "SOURCES") || ": sources " in first
+        "Video" -> starts("VIDEO")
+        else -> true
+    }
+}
+
+/** The newest part of a long text. The Android clipboard cannot hold very large text. */
+fun newest(text: String, limit: Int): String =
+    if (text.length <= limit) text
+    else "(older lines left out, use Save file for all)\n" + text.takeLast(limit).substringAfter('\n')

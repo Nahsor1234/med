@@ -42,12 +42,13 @@ import org.json.JSONObject
 @CloudstreamPlugin
 class StrictSearchPlugin : Plugin() {
     override fun load(context: Context) {
+        StrictLog.init(context.applicationContext)
         val store = Store(context.applicationContext)
         VideoFilter.start(context, store)
         registerMainAPI(StrictSearchProvider(store))
         // Gear button on the extension
         openSettings = { showMenu(it, store) }
-        StrictLog.add("Strict Search loaded")
+        StrictLog.add("Strict Search $VERSION loaded")
     }
 
     override fun beforeUnload() {
@@ -89,7 +90,7 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
                 throw e
             } catch (e: Throwable) {
                 finished = true // one broken provider must not break all
-                StrictLog.add("$api: $step ERROR ${e.javaClass.simpleName}: ${e.message?.take(150)}")
+                StrictLog.error("$api: $step", e)
                 null
             }
         }
@@ -159,7 +160,7 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            StrictLog.add("AI ERROR ${e.message?.take(300)}")
+            StrictLog.error("AI", e)
             throw ErrorLoadingException("AI: ${e.message?.take(150)}")
         }
         val limit = Semaphore(5)
@@ -168,6 +169,9 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
                 async { limit.withPermit { withTimeoutOrNull(10_000) { Database.lookup(idea) } } }
             }.awaitAll()
         }.filterNotNull().distinctBy { "${it.source}/${it.id}" }
+        val found = entries.map { normalize(it.name) }.toSet()
+        val missing = ideas.map { it.title }.filter { normalize(it) !in found }
+        if (missing.isNotEmpty()) StrictLog.add("AI not shown under this name: ${missing.joinToString(" | ")}")
         StrictLog.add("DONE AI: ${ideas.size} suggested, ${entries.size} found in the database")
         return entries.map { databaseCard(it) }
     }
@@ -251,7 +255,7 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
         val (kept, removed) = all.partition { " ${normalize(it.name)} ".contains(" $wanted ") }
         val examples = if (removed.isEmpty()) "" else
             ", removed e.g. " + removed.take(3).joinToString(" | ") { it.name }
-        StrictLog.add("${api.name}: got ${all.size}, kept ${kept.size}, $time ms$examples")
+        StrictLog.add("SEARCH ${api.name}: got ${all.size}, kept ${kept.size}, $time ms$examples")
         store.setStatus(api.name, "$OK, ${time / 1000}.${time % 1000 / 100} s")
         return kept.map {
             val clean = cleanTitle(it.name)
@@ -411,6 +415,11 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
         // Fast, working providers go first
         val ordered = active.sortedBy { if (store.status(it.name)?.startsWith(OK) == true) 0 else 1 }
         val limit = Semaphore(store.concurrency)
+        val started = System.currentTimeMillis()
+        StrictLog.add(
+            "PLAY ${if (data.startsWith("{")) data else "from provider cards"}\n" +
+                "${ordered.size} providers, ${store.concurrency} at once, language ${store.language}"
+        )
 
         // Stay within the app's two minute limit
         withTimeoutOrNull(100_000) {
@@ -448,6 +457,7 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
             }
         }
         collector.finish()
+        StrictLog.add("SOURCES took ${(System.currentTimeMillis() - started) / 1000} s")
         return collector.sent > 0
     }
 
@@ -460,14 +470,23 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
         collector: Collector<ExtractorLink>
     ) {
         var count = 0
+        val started = System.currentTimeMillis()
         guarded(api.name, "sources", 40_000) {
             api.loadLinks(data, isCasting, subtitleCallback) { link ->
                 count++
                 val found = languagesOf(link.name, titleHint)
+                if (count <= 15) {
+                    // Only the server name, full links can carry tokens
+                    val host = runCatching { java.net.URI(link.url).host }.getOrNull()
+                    StrictLog.add(
+                        "LINK ${api.name}: ${link.name} | quality ${link.quality} | " +
+                            "${found.joinToString("+").ifEmpty { "no language" }} | $host"
+                    )
+                }
                 collector.add(api.name, link.url.ifEmpty { link.name }, label(link, api.name, found), found)
             }
         }
-        StrictLog.add("${api.name}: $count sources")
+        StrictLog.add("${api.name}: sources $count in ${System.currentTimeMillis() - started} ms")
     }
 
     // Only plain links are renamed; special kinds (DRM, playlist) stay untouched

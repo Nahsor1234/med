@@ -52,7 +52,11 @@ class Finder(private val guard: Guard) {
         val pages = cached ?: pages(api, wanted).also {
             if (it.isNotEmpty()) cache[key] = System.currentTimeMillis() to it
         }
-        return pages.flatMap { targets(it, wanted) }.distinctBy { it.data }.take(4)
+        val targets = pages.flatMap { targets(it, wanted) }.distinctBy { it.data }.take(4)
+        if (targets.isEmpty() && pages.isNotEmpty()) StrictLog.add(
+            "FIND ${api.name}: page found but not season ${wanted.season} episode ${wanted.episode}"
+        )
+        return targets
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -74,7 +78,14 @@ class Finder(private val guard: Guard) {
             val results = guard(api.name, "search", 10_000) {
                 api.search(query, 1)?.items ?: emptyList<Any>()
             } as List<com.lagradost.cloudstream3.SearchResponse>? ?: return null
-            return results.mapNotNull { r -> seasonsOf(r.name)?.let { r to it } }
+            val kept = results.mapNotNull { r -> seasonsOf(r.name)?.let { r to it } }
+            val names = if (kept.isEmpty()) results.take(5).map { it.name } else kept.map { it.first.name }
+            StrictLog.add(
+                "FIND ${api.name}: '$query' season $season gave ${results.size}, ${kept.size} match" +
+                    if (names.isEmpty()) "" else (if (kept.isEmpty()) ", not matching: " else ": ") +
+                        names.joinToString(" | ")
+            )
+            return kept
         }
 
         var matches = first.flatMap { search(it) ?: return emptyList() }
@@ -91,7 +102,7 @@ class Finder(private val guard: Guard) {
             val wrong = year != null && wanted.year != null &&
                 if (wanted.movie) kotlin.math.abs(year - wanted.year) > 1 else year < wanted.year - 1
             if (wrong) {
-                StrictLog.add("${api.name}: skipped '${result.name}', year $year is not ${wanted.year}")
+                StrictLog.add("FIND ${api.name}: skipped '${result.name}', year $year is not ${wanted.year}")
                 null
             } else Page(seasons, "${result.name} ${page.name}", page)
         }

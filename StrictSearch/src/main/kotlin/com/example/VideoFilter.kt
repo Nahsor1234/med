@@ -73,6 +73,7 @@ object VideoFilter : Application.ActivityLifecycleCallbacks {
                 if (painted[view] !== wanted) {
                     view.setLayerPaint(wanted)
                     painted[view] = wanted
+                    StrictLog.add("VIDEO filter applied to surface ${view.width}x${view.height}")
                 }
             } else if (painted.remove(view) != null) view.setLayerPaint(null)
         } else if (view is ViewGroup) {
