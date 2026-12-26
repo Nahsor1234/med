@@ -1,0 +1,35 @@
+name: Build
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths-ignore: ['*.md', '*.zip']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - name: Build
+        run: |
+          chmod +x gradlew
+          ./gradlew make makePluginsJson
+      - name: Publish to builds branch
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          mkdir out
+          cp StrictSearch/build/*.cs3 build/plugins.json out/
+          cd out
+          git init -b builds
+          git config user.email "actions@github.com"
+          git config user.name "GitHub Actions"
+          git add .
+          git commit -m "Build $GITHUB_SHA"
+          git push --force "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" builds

@@ -1,0 +1,8 @@
+{
+  "name": "Nahsor Plugins",
+  "description": "Strict Search for CloudStream",
+  "manifestVersion": 1,
+  "pluginLists": [
+    "https://raw.githubusercontent.com/Nahsor1234/med/builds/plugins.json"
+  ]
+}
