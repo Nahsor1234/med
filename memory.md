@@ -102,7 +102,8 @@ Other: `Blood/build.gradle.kts` (version, description), `build.gradle.kts` + `se
 | Create memory.md | Claude (Sonnet 5.6) | memory.md | Done |
 | Phone test of v9 (includes v6 to v8 changes) | owner | none | Open |
 
-Next: **v10** (Claude, Sonnet 5.6). Plan sent 2026-12-26, **owner agreed to the plan, but says: wait for the word to implement**. No code files claimed yet.
+Next: **v10** (Claude, Sonnet 5.6). Plan sent 2026-12-26, **owner said start coding (2026-12-26). IN PROGRESS on branch `v10`.**
+Claimed by Claude: all files in `Blood/`. Also: remove leftover "Strict Search" entry. No code files claimed yet.
 1. Settings: one card per section, rows split by lines (owner sent a mockup).
 2. More useful top box.  3. Grey theme with red only as accent.
 4. "Source language" becomes "Filters" (language, quality, more).
