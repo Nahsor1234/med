@@ -87,6 +87,7 @@ object VideoFilter : Application.ActivityLifecycleCallbacks {
         paint = null
         active = null
         store = null
+        SoundFilter.release()
         scanAll()
         watched.keys.forEach { removeFilterButton(it.window.decorView) }
         watched.keys.toList().forEach { unwatch(it) }
@@ -178,6 +179,7 @@ object VideoFilter : Application.ActivityLifecycleCallbacks {
     private fun apply(playerView: ViewGroup) {
         store?.let { saved -> safely { addFilterButton(playerView, saved) } }
         safely { notePlaying(playerView) }
+        safely { store?.let { saved -> call(playerView, "getPlayer")?.let { SoundFilter.follow(it, saved) } } }
         val surface = call(playerView, "getVideoSurfaceView") as? View ?: return
         // Already tintable: paint it directly
         if (surface is TextureView) {
