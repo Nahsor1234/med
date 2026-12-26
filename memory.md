@@ -76,6 +76,7 @@ Other: `Blood/build.gradle.kts` (version, description), `build.gradle.kts` + `se
 - CI (GitHub Actions) runs `./gradlew make makePluginsJson` with Java 17.
 - A pull request to main only builds. A push to main builds and publishes `Blood-<sha>.cs3` and
   `plugins.json` to the `builds` branch. CI force-pushes `builds`; AIs never touch that branch.
+  It keeps the last 10 `.cs3` files (`builds.txt`), so a stale list on a phone does not get a 404.
 - A push that changes only root `*.md` or `*.zip` files does not build.
 - Release: raise `version` in `Blood/build.gradle.kts` AND `VERSION` in `Ui.kt` (must match).
 - Install URL: https://raw.githubusercontent.com/Nahsor1234/med/main/repo.json
@@ -145,3 +146,4 @@ Facts from CloudStream v4.9.1 source:
 | 2026-12-26 | Claude (Sonnet 5.6) | 15 | `v15` | Preview picture URL, AI filters auto-save. Note: a publish removes the old .cs3, so a phone with a stale list gets a digest error until it reloads |
 | 2026-12-26 | Claude (Sonnet 5.6) | 16 | `v16` | Preview picture changed to the owner's wallhaven link |
 | 2026-12-27 | Claude (Sonnet 5.6) | 17 | `v17` | Preview picture is the owner's preview.jpg from the repo |
+| 2026-12-27 | Claude (Sonnet 5.6) | 17 | `keep-old-builds` | CI keeps the last 10 builds (fixes repeated digest error) |
