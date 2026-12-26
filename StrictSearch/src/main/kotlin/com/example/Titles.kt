@@ -1,0 +1,92 @@
+// Pure text and matching logic, no Android or CloudStream types
+package com.example
+
+import java.text.Normalizer
+import java.util.Locale
+
+/** "Ranma ½", "Ranma½" and "Ranma 1/2" all become "ranma 12" */
+fun normalize(title: String): String {
+    val flat = Normalizer.normalize(title, Normalizer.Form.NFKC)
+        .lowercase(Locale.ROOT)
+        .replace(Regex("(?<=\\d)[/\u2044](?=\\d)"), "")
+    return Regex("[\\p{L}\\p{M}]+|\\p{N}+")
+        .findAll(flat)
+        .joinToString(" ") { it.value }
+}
+
+data class CleanTitle(val title: String, val year: Int?)
+
+private const val STRONG =
+    "dubbed|dub|subbed|audio|480p|720p|1080p|2160p|webrip|bluray|esubs?|web-?dl|hdrip"
+private const val WEAK =
+    "hindi|english|tamil|telugu|japanese|sub|dual|multi|org|hd|4k|uncensored"
+private val strongWord = Regex("(?i)\\b($STRONG)\\b")
+private val tagWord = Regex("(?i)\\b($STRONG|$WEAK)\\b")
+private val trailingTags = Regex("(?i)(?:[\\s\\-|:+,&]+(?:$STRONG|$WEAK))+[\\s\\-|:]*$")
+private val seasonOne = Regex("(?i)[\\s\\-|:(\\[]*\\b(season\\s*0?1|s01)\\b[)\\]]?\\s*$")
+
+/** Removes release tags so the same title from different providers matches. */
+fun cleanTitle(raw: String): CleanTitle {
+    var year: Int? = null
+    var t = raw.replace(Regex("(?i)^\\s*download\\s+"), "")
+    t = Regex("[\\[({]([^\\])}]*)[\\])}]").replace(t) { match ->
+        val inside = match.groupValues[1].trim()
+        val found = Regex("^(19|20)\\d\\d\\b").find(inside)?.value?.toInt()
+        when {
+            found != null -> { year = found; " " }
+            tagWord.containsMatchIn(inside) -> " "
+            inside.matches(Regex("(?i)(season\\s*0?1|s01)")) -> " "
+            else -> match.value
+        }
+    }
+    // Cut a trailing tag run only if it has a clear release tag,
+    // so names like "The English" stay whole
+    trailingTags.find(t)?.let {
+        if (strongWord.containsMatchIn(it.value)) t = t.substring(0, it.range.first)
+    }
+    t = t.replace(seasonOne, "").replace(Regex("\\s+"), " ").trim()
+    return CleanTitle(t.ifBlank { raw.trim() }, year)
+}
+
+val LANGUAGES = linkedMapOf(
+    "Hindi" to "hin(di)?",
+    "English" to "eng(lish)?",
+    "Tamil" to "tam(il)?",
+    "Telugu" to "tel(ugu)?",
+    "Japanese" to "japanese|jpn|jap"
+)
+
+private fun audioLanguages(text: String): Set<String> {
+    // "English subtitles" says nothing about the audio
+    val audio = text.replace(Regex("(?i)\\b(hin|hindi|eng|english)[ ._\\-]*sub(s|bed|title|titles)?\\b"), " ")
+        .replace('_', ' ')
+    return LANGUAGES.filterValues { Regex("(?i)(?<![a-z])($it)(?![a-z])").containsMatchIn(audio) }.keys
+}
+
+/** The link's own label wins; otherwise the title the provider listed. */
+fun languagesOf(linkName: String, titleHint: String): Set<String> =
+    audioLanguages(linkName).ifEmpty { audioLanguages(titleHint) }
+
+data class Numbered<T>(val season: Int, val episode: Int, val item: T)
+
+/**
+ * Groups episodes of several providers by season and episode.
+ * A provider that numbers a multi-season show as one long season is cut off
+ * after the first season, so wrong episodes are not attached.
+ */
+fun <T> mergeEpisodes(sources: List<List<Numbered<T>>>): Map<Pair<Int, Int>, List<T>> {
+    fun seasons(list: List<Numbered<T>>) = list.map { it.season }.filter { it > 0 }.toSet()
+    val base = sources.maxWithOrNull(
+        compareBy<List<Numbered<T>>> { seasons(it).size }.thenBy { it.size }
+    ) ?: return emptyMap()
+    val firstSeasonEnd = base.filter { it.season == 1 }.maxOfOrNull { it.episode }
+
+    return sources.flatMap { list ->
+        val longNumbering = seasons(base).size > 1 && seasons(list) == setOf(1) && firstSeasonEnd != null
+        if (longNumbering) list.filter { it.season != 1 || it.episode <= firstSeasonEnd!! } else list
+    }
+        .groupBy({ it.season to it.episode }, { it.item })
+        .toList()
+        .sortedWith(compareBy({ it.first.first }, { it.first.second }))
+        .toMap()
+}

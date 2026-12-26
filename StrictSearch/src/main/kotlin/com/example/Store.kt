@@ -1,0 +1,64 @@
+package com.example
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+const val OFF = "Off"
+
+data class Source(val api: String, val url: String, val name: String)
+data class Title(val name: String, val year: Int?, val sources: List<Source>)
+
+/** Settings, and which provider pages belong to each merged card. */
+class Store(context: Context) {
+    private val settings = context.getSharedPreferences("strict_search", Context.MODE_PRIVATE)
+    private val titles = context.getSharedPreferences("strict_search_titles", Context.MODE_PRIVATE)
+
+    var language: String
+        get() = settings.getString("language", "Hindi") ?: "Hindi"
+        set(value) = settings.edit().putString("language", value).apply()
+
+    var onlyLanguage: Boolean
+        get() = settings.getBoolean("only_language", true)
+        set(value) = settings.edit().putBoolean("only_language", value).apply()
+
+    var disabled: Set<String>
+        get() = settings.getStringSet("disabled", null)?.toSet() ?: emptySet()
+        set(value) = settings.edit().putStringSet("disabled", value).apply()
+
+    @Synchronized
+    fun title(key: String): Title? {
+        val json = titles.getString(key, null) ?: return null
+        val o = JSONObject(json)
+        val list = o.getJSONArray("s")
+        return Title(
+            o.getString("n"),
+            if (o.has("y")) o.getInt("y") else null,
+            List(list.length()) {
+                val s = list.getJSONObject(it)
+                Source(s.getString("a"), s.getString("u"), s.getString("n"))
+            }
+        )
+    }
+
+    @Synchronized
+    fun save(key: String, title: Title) {
+        // Keep earlier sources, in case a provider was slow this time
+        val old = title(key)?.sources ?: emptyList()
+        val sources = (title.sources + old).distinctBy { it.api to it.url }.take(40)
+        val list = JSONArray()
+        sources.forEach { list.put(JSONObject().put("a", it.api).put("u", it.url).put("n", it.name)) }
+        val o = JSONObject().put("n", title.name).put("s", list).put("t", System.currentTimeMillis())
+        title.year?.let { o.put("y", it) }
+
+        val edit = titles.edit().putString(key, o.toString())
+        // Keep the 1000 most recently found titles
+        val all = titles.all
+        if (all.size > 1200) {
+            all.entries.sortedBy { JSONObject(it.value as String).optLong("t") }
+                .take(all.size - 1000)
+                .forEach { edit.remove(it.key) }
+        }
+        edit.apply()
+    }
+}
