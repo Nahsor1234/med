@@ -8,6 +8,10 @@ import com.lagradost.cloudstream3.Episode
 import com.lagradost.cloudstream3.ErrorLoadingException
 import com.lagradost.cloudstream3.LiveStreamLoadResponse
 import com.lagradost.cloudstream3.LoadResponse
+import com.lagradost.cloudstream3.HomePageResponse
+import com.lagradost.cloudstream3.MainPageRequest
+import com.lagradost.cloudstream3.mainPageOf
+import com.lagradost.cloudstream3.newHomePageResponse
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.MovieLoadResponse
 import com.lagradost.cloudstream3.SearchResponse
@@ -24,6 +28,7 @@ import com.lagradost.cloudstream3.plugins.CloudstreamPlugin
 import com.lagradost.cloudstream3.plugins.Plugin
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -40,16 +45,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 @CloudstreamPlugin
-class StrictSearchPlugin : Plugin() {
+class BloodPlugin : Plugin() {
     override fun load(context: Context) {
-        StrictLog.init(context.applicationContext)
+        BloodLog.init(context.applicationContext)
         val store = Store(context.applicationContext)
-        StrictLog.verbose = store.verbose
+        BloodLog.verbose = store.verbose
         VideoFilter.start(context, store)
-        registerMainAPI(StrictSearchProvider(store))
+        registerMainAPI(BloodProvider(store))
         // Gear button on the extension
         openSettings = { showMenu(it, store) }
-        StrictLog.add("Strict Search $VERSION loaded")
+        BloodLog.add("Blood $VERSION loaded")
     }
 
     override fun beforeUnload() {
@@ -68,17 +73,35 @@ private class EpisodeSource(val episode: Episode, val data: JSONObject)
 private fun linkData(api: String, data: String, hint: String) =
     JSONObject().put("a", api).put("d", data).put("h", hint)
 
-class StrictSearchProvider(private val store: Store) : MainAPI() {
-    override var name = "Strict Search"
-    override var mainUrl = "https://strictsearch.invalid" // no site of its own
+class BloodProvider(private val store: Store) : MainAPI() {
+    override var name = "Blood"
+    override var mainUrl = "https://blood.invalid" // no site of its own
     override val supportedTypes =
         setOf(TvType.Movie, TvType.TvSeries, TvType.Anime, TvType.AnimeMovie, TvType.OVA)
+
+    override val hasMainPage = true
+    override val mainPage = mainPageOf(
+        "cinemeta|movie|movie/top" to "Trending Movies",
+        "cinemeta|series|series/top" to "Trending Series",
+        "kitsu|series|anime/kitsu-anime-airing" to "Airing Anime",
+        "cinemeta|movie|movie/top/genre=Comedy" to "Guaranteed Laughs",
+        "cinemeta|movie|movie/top/genre=Action" to "Action",
+        "cinemeta|movie|movie/top/genre=Romance" to "Romance",
+        "cinemeta|movie|movie/top/genre=Horror" to "Horror"
+    )
+
+    override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
+        val (source, type, path) = request.data.split("|", limit = 3)
+        val cards = Database.row(source, type, path).map { databaseCard(it) }
+        BloodLog.add("HOME ${request.name}: ${cards.size} titles")
+        return newHomePageResponse(request.name, cards, false)
+    }
 
     private fun providers(): List<MainAPI> {
         // Copy under the list's own lock
         val all = APIHolder.allProviders.withLock { APIHolder.allProviders.toList() }
         val off = store.disabled
-        return all.filter { it !== this && it.name !in off }
+        return all.filter { it !== this && it.name != "Strict" + " Search" && it.name !in off }
     }
 
     // null = failed or too slow (already logged)
@@ -91,11 +114,11 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
                 throw e
             } catch (e: Throwable) {
                 finished = true // one broken provider must not break all
-                StrictLog.error("$api: $step", e)
+                BloodLog.error("$api: $step", e)
                 null
             }
         }
-        if (value == null && !finished) StrictLog.add("$api: $step TIMEOUT after ${ms / 1000} s")
+        if (value == null && !finished) BloodLog.add("$api: $step TIMEOUT after ${ms / 1000} s")
         return value
     }
 
@@ -113,13 +136,13 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
 
         val entries = withTimeoutOrNull(8_000) { Database.search(query) }.orEmpty()
         if (entries.isNotEmpty()) {
-            StrictLog.add("DONE '$query': ${entries.size} titles from the database")
+            BloodLog.add("DONE '$query': ${entries.size} titles from the database")
             return entries.map { databaseCard(it) }
         }
-        StrictLog.add("Nothing in the database for '$query', asking providers")
+        BloodLog.add("Nothing in the database for '$query', asking providers")
         val others = providers()
         val wait = store.waitSeconds
-        StrictLog.add("SEARCH '$query' in ${others.size} providers, waiting $wait s")
+        BloodLog.add("SEARCH '$query' in ${others.size} providers, waiting $wait s")
 
         val lock = Any()
         val early = ArrayList<Found>()
@@ -133,7 +156,7 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
                 }
                 if (late && found.isNotEmpty()) {
                     cardsOf(found)
-                    StrictLog.add("${api.name}: added late, open the title to use its sources")
+                    BloodLog.add("${api.name}: added late, open the title to use its sources")
                 }
             }
         }
@@ -148,32 +171,41 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
         val results = cardsOf(found)
             .sortedBy { if (normalize(cleanTitle(it.name).title) == wanted) 0 else 1 }
         val pending = jobs.count { it.isActive }
-        StrictLog.add("DONE '$query': ${found.size} matches as ${results.size} cards, $pending still searching")
+        BloodLog.add("DONE '$query': ${found.size} matches as ${results.size} cards, $pending still searching")
         return results
     }
 
     /** The AI suggests titles; only those found in the databases are shown. */
     private suspend fun aiSearch(request: String): List<SearchResponse> {
         if (request.isBlank()) return emptyList()
-        StrictLog.add("AI SEARCH '$request' with ${store.aiProvider}")
-        val ideas = try {
-            Ai.suggest(store, request)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            StrictLog.error("AI", e)
-            throw ErrorLoadingException("AI: ${e.message?.take(150)}")
-        }
+        BloodLog.add("AI SEARCH '$request' with ${store.aiProvider}")
         val limit = Semaphore(5)
+        var ideas: List<Idea> = emptyList()
         val entries = coroutineScope {
-            ideas.map { idea ->
-                async { limit.withPermit { withTimeoutOrNull(10_000) { Database.lookup(idea) } } }
-            }.awaitAll()
+            val lookups = HashMap<String, Deferred<Entry?>>()
+            fun lookUp(idea: Idea) = synchronized(lookups) {
+                lookups.getOrPut("${idea.title.lowercase()}|${idea.year}|${idea.movie}") {
+                    async(Dispatchers.IO) { limit.withPermit { withTimeoutOrNull(10_000) { Database.lookup(idea) } } }
+                }
+            }
+            val partial = StringBuilder()
+            ideas = try {
+                Ai.suggest(store, request) { piece ->
+                    partial.append(piece)
+                    if ('}' in piece) parseIdeas(partial.toString()).forEach { lookUp(it) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                BloodLog.error("AI", e)
+                throw ErrorLoadingException("AI: ${e.message?.take(150)}")
+            }
+            ideas.map { lookUp(it) }.awaitAll()
         }.filterNotNull().distinctBy { "${it.source}/${it.id}" }
         val found = entries.map { normalize(it.name) }.toSet()
         val missing = ideas.map { it.title }.filter { normalize(it) !in found }
-        if (missing.isNotEmpty()) StrictLog.add("AI not shown under this name: ${missing.joinToString(" | ")}")
-        StrictLog.add("DONE AI: ${ideas.size} suggested, ${entries.size} found in the database")
+        if (missing.isNotEmpty()) BloodLog.add("AI not shown under this name: ${missing.joinToString(" | ")}")
+        BloodLog.add("DONE AI: ${ideas.size} suggested, ${entries.size} found in the database")
         return entries.map { databaseCard(it) }
     }
 
@@ -209,7 +241,7 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
             year = info.year
         }
 
-        StrictLog.add("OPEN '${info.names.first()}': ${info.episodes.size} episodes, names: ${info.names.joinToString(" | ")}")
+        BloodLog.add("OPEN '${info.names.first()}': ${info.episodes.size} episodes, names: ${info.names.joinToString(" | ")}")
         return if (info.movie) newMovieLoadResponse(info.names.first(), url, TvType.Movie, data(0, 0)) {
             details()
         } else newTvSeriesLoadResponse(
@@ -256,8 +288,8 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
         val (kept, removed) = all.partition { " ${normalize(it.name)} ".contains(" $wanted ") }
         val examples = if (removed.isEmpty()) "" else
             ", removed e.g. " + removed.take(3).joinToString(" | ") { it.name }
-        StrictLog.add("SEARCH ${api.name}: got ${all.size}, kept ${kept.size}, $time ms$examples")
-        StrictLog.debug { "SEARCH ${api.name} all titles: ${all.joinToString(" | ") { it.name }}" }
+        BloodLog.add("SEARCH ${api.name}: got ${all.size}, kept ${kept.size}, $time ms$examples")
+        BloodLog.debug { "SEARCH ${api.name} all titles: ${all.joinToString(" | ") { it.name }}" }
         store.setStatus(api.name, "$OK, ${time / 1000}.${time % 1000 / 100} s")
         return kept.map {
             val clean = cleanTitle(it.name)
@@ -317,16 +349,16 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
             val own = it.response.year
             own == null || year == null || kotlin.math.abs(own - year) <= 1
         }
-        wrong.forEach { StrictLog.add("${it.source.api}: skipped, year ${it.response.year} is not $year") }
+        wrong.forEach { BloodLog.add("${it.source.api}: skipped, year ${it.response.year} is not $year") }
 
         val movies = same.filter { it.response is MovieLoadResponse || it.response is LiveStreamLoadResponse }
         val series = same.filter { it.response is TvSeriesLoadResponse || it.response is AnimeLoadResponse }
-        StrictLog.add("OPEN '${title.name}': ${movies.size} movie pages, ${series.size} series pages")
+        BloodLog.add("OPEN '${title.name}': ${movies.size} movie pages, ${series.size} series pages")
 
         return when {
             movies.isNotEmpty() && (title.movie || series.isEmpty()) -> movie(url, title.name, year, movies)
             series.isNotEmpty() -> show(url, title.name, year, series)
-            else -> throw ErrorLoadingException("No provider could open this, see Strict Search logs")
+            else -> throw ErrorLoadingException("No provider could open this, see Blood logs")
         }
     }
 
@@ -384,7 +416,7 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
         val before = lists.sumOf { it.size }
         val merged = mergeEpisodes(lists)
         val used = merged.values.sumOf { it.size }
-        if (used < before) StrictLog.add("Skipped ${before - used} episodes with unclear numbering")
+        if (used < before) BloodLog.add("Skipped ${before - used} episodes with unclear numbering")
 
         val episodes = merged.map { (number, sources) ->
             val data = JSONArray()
@@ -418,7 +450,7 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
         val ordered = active.sortedBy { if (store.status(it.name)?.startsWith(OK) == true) 0 else 1 }
         val limit = Semaphore(store.concurrency)
         val started = System.currentTimeMillis()
-        StrictLog.add(
+        BloodLog.add(
             "PLAY ${if (data.startsWith("{")) data else "from provider cards"}\n" +
                 "${ordered.size} providers, ${store.concurrency} at once, language ${store.language}"
         )
@@ -459,7 +491,7 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
             }
         }
         collector.finish()
-        StrictLog.add("SOURCES took ${(System.currentTimeMillis() - started) / 1000} s")
+        BloodLog.add("SOURCES took ${(System.currentTimeMillis() - started) / 1000} s")
         return collector.sent > 0
     }
 
@@ -480,18 +512,18 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
                 if (count <= 15) {
                     // Only the server name, full links can carry tokens
                     val host = runCatching { java.net.URI(link.url).host }.getOrNull()
-                    StrictLog.add(
+                    BloodLog.add(
                         "LINK ${api.name}: ${link.name} | quality ${link.quality} | " +
                             "${found.joinToString("+").ifEmpty { "no language" }} | $host"
                     )
                 }
-                StrictLog.debug {
+                BloodLog.debug {
                     "LINK detail ${api.name}: ${link.name} | type ${link.type} | headers ${link.headers.keys.joinToString()}"
                 }
                 collector.add(api.name, link.url.ifEmpty { link.name }, label(link, api.name, found), found)
             }
         }
-        StrictLog.add("${api.name}: sources $count in ${System.currentTimeMillis() - started} ms")
+        BloodLog.add("${api.name}: sources $count in ${System.currentTimeMillis() - started} ms")
     }
 
     // Only plain links are renamed; special kinds (DRM, playlist) stay untouched

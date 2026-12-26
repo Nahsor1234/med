@@ -1,3 +1,3 @@
 # med
 
-Strict Search extension for CloudStream.
+Blood extension for CloudStream.

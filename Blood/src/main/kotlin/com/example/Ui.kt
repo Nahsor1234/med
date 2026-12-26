@@ -44,21 +44,21 @@ import android.widget.Toast
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 
-private const val NAME = "Strict Search"
-const val VERSION = 8
+private const val NAME = "Blood"
+const val VERSION = 9
 private const val PREVIOUS = "previous_providers"
 
-// Indigo theme
-private val BACKGROUND = Color.parseColor("#0E0F1A")
-private val CARD = Color.parseColor("#191B2C")
-private val EDGE = Color.parseColor("#2C2F4A")
-private val ACCENT = Color.parseColor("#6D5EF5")
-private val WHITE = Color.parseColor("#EEF0FF")
-private val GREY = Color.parseColor("#9AA0C3")
+// Crimson theme
+private val BACKGROUND = Color.parseColor("#0C0708")
+private val CARD = Color.parseColor("#1A1012")
+private val EDGE = Color.parseColor("#3A2025")
+private val ACCENT = Color.parseColor("#C1121F")
+private val WHITE = Color.parseColor("#FBEFF0")
+private val GREY = Color.parseColor("#B8999D")
 private val GREEN = Color.parseColor("#86EFAC")
-private val RED = Color.parseColor("#FB7185")
+private val RED = Color.parseColor("#FF6B4A")
 private val AMBER = Color.parseColor("#FCD34D")
-private val ACCENT_LIGHT = Color.parseColor("#A5B4FC")
+private val ACCENT_LIGHT = Color.parseColor("#FF9AA2")
 
 private fun Context.dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
@@ -100,14 +100,10 @@ private fun screen(
     }
     panel.addView(context.label(title, 22f, bold = true))
     header?.let { panel.addSpaced(it, 10) }
-    val part = if (header == null) 0.62 else 0.40
-    val maxHeight = (context.resources.displayMetrics.heightPixels * part).toInt()
-    val scroll = object : ScrollView(context) {
-        override fun onMeasure(width: Int, height: Int) =
-            super.onMeasure(width, MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST))
-    }
+    // The scrolling part takes all the height left between header and buttons
+    val scroll = ScrollView(context)
     scroll.addView(content)
-    panel.addSpaced(scroll, 10)
+    panel.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = context.dp(10) })
 
     val bar = LinearLayout(context).apply { gravity = Gravity.END }
     actions.forEach { action ->
@@ -127,7 +123,10 @@ private fun screen(
     dialog.show()
     dialog.window?.apply {
         setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        setLayout((context.resources.displayMetrics.widthPixels * 0.94).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        setLayout(
+            (context.resources.displayMetrics.widthPixels * 0.98).toInt(),
+            (context.resources.displayMetrics.heightPixels * 0.94).toInt()
+        )
     }
     return dialog
 }
@@ -143,12 +142,12 @@ private fun allProviderNames(): List<String> =
 private fun selectedProviders(): List<String>? = try {
     DataStoreHelper.searchPreferenceProviders
 } catch (e: Throwable) {
-    StrictLog.add("Cannot read selected providers: ${e.javaClass.simpleName}")
+    BloodLog.add("Cannot read selected providers: ${e.javaClass.simpleName}")
     null
 }
 
 private fun toggleOnlyHere(context: Context) {
-    val prefs = context.getSharedPreferences("strict_search", Context.MODE_PRIVATE)
+    val prefs = context.getSharedPreferences("blood", Context.MODE_PRIVATE)
     val selected = selectedProviders()
     try {
         if (selected == listOf(NAME)) {
@@ -158,10 +157,10 @@ private fun toggleOnlyHere(context: Context) {
             selected?.let { prefs.edit().putStringSet(PREVIOUS, it.toSet()).apply() }
             DataStoreHelper.searchPreferenceProviders = listOf(NAME)
         }
-        StrictLog.add("Search screen selection changed")
+        BloodLog.add("Search screen selection changed")
         toast(context, "Done. Close and reopen CloudStream")
     } catch (e: Throwable) {
-        StrictLog.add("Cannot change providers: ${e.javaClass.simpleName}: ${e.message}")
+        BloodLog.add("Cannot change providers: ${e.javaClass.simpleName}: ${e.message}")
         toast(context, "Failed, see logs")
     }
 }
@@ -189,11 +188,11 @@ private fun Context.item(icon: String, title: String, detail: String, color: Int
     LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL
         background = rounded(CARD, 18)
-        setPadding(dp(12), dp(11), dp(14), dp(11))
-        addView(circle(icon), LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(12) })
+        setPadding(dp(14), dp(15), dp(16), dp(15))
+        addView(circle(icon), LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(12) })
         val text = column().apply {
-            addView(label(title, 15.5f, bold = true))
-            addView(label(detail, 12.5f, color))
+            addView(label(title, 17f, bold = true))
+            addView(label(detail, 14f, color))
         }
         addView(text, LinearLayout.LayoutParams(0, -2, 1f))
         addView(label("\u203a", 22f, GREY))
@@ -208,11 +207,11 @@ private fun LinearLayout.section(name: String) =
 private fun Context.hero(onlyHere: Boolean, providers: String) = column().apply {
     background = GradientDrawable(
         GradientDrawable.Orientation.TL_BR,
-        intArrayOf(ACCENT, Color.parseColor("#3B2A8C"))
+        intArrayOf(ACCENT, Color.parseColor("#4A040A"))
     ).apply { cornerRadius = dp(20).toFloat() }
     setPadding(dp(18), dp(16), dp(18), dp(16))
     addView(label("One search. Every source.", 17f, bold = true))
-    addView(label(providers, 13f, Color.parseColor("#E0E2FF")))
+    addView(label(providers, 13f, Color.parseColor("#FFE3E5")))
     addView(label(if (onlyHere) "\u25cf  Active on search screen" else "\u25cb  Other rows also show", 12.5f, bold = true).apply {
         setPadding(0, dp(8), 0, 0)
     })
@@ -230,7 +229,7 @@ fun showMenu(context: Context, store: Store) {
         content.section("Search")
         content.addSpaced(context.item(
             "\uD83C\uDFAF", "Search screen",
-            if (onlyHere) "Only Strict Search. Tap to restore" else "Tap to use only Strict Search",
+            if (onlyHere) "Only Blood. Tap to restore" else "Tap to use only Blood",
             if (onlyHere) GREEN else AMBER
         ) { toggleOnlyHere(context); refresh() })
         content.addSpaced(context.item("\uD83E\uDDE9", "Providers", on) {
@@ -245,9 +244,6 @@ fun showMenu(context: Context, store: Store) {
         content.addSpaced(context.item("\uD83D\uDDE3", "Source language", languageText(store)) {
             showLanguage(context, store) { refresh() }
         })
-        val preview = FilterPreview(context).apply { show(currentMatrix(store)) }
-        content.addView(preview, LinearLayout.LayoutParams(-1, context.dp(140)).apply { topMargin = context.dp(8) })
-        content.addSpaced(context.label("Filter preview. Drag to compare.", 12f, GREY), 4)
         content.addSpaced(context.item("\uD83C\uDFA8", "Video colour filter",
             FILTERS[store.filterValue("preset", 0).coerceIn(0, FILTERS.lastIndex)]) {
             showFilter(context, store) { refresh() }
@@ -265,7 +261,7 @@ fun showMenu(context: Context, store: Store) {
         })
     }
     refresh()
-    screen(context, "Strict Search", content, listOf(Action("Close") { it.dismiss() }))
+    screen(context, "Blood", content, listOf(Action("Close") { it.dismiss() }))
 }
 
 private fun showConcurrency(context: Context, store: Store, saved: () -> Unit) {
@@ -309,7 +305,7 @@ private fun showAi(context: Context, store: Store, saved: () -> Unit) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                StrictLog.add("AI ERROR ${e.message?.take(300)}")
+                BloodLog.add("AI ERROR ${e.message?.take(300)}")
                 toast(context, "Failed: ${e.message?.take(160)}")
             }
         }
@@ -339,7 +335,18 @@ private fun showAi(context: Context, store: Store, saved: () -> Unit) {
             ask {
                 val models = Ai.models(store)
                 check(models.isNotEmpty()) { "No models returned" }
-                choose(context, "Model", models, store.aiValue("model")) { model.setText(it) }
+                choose(context, "Model", models, store.aiValue("model")) {
+                    model.setText(it)
+                    keep()
+                    build()
+                }
+            }
+        })
+        content.addSpaced(context.item("\uD83E\uDDE0", "Thinking", "${store.thinking} (for this model)") {
+            keep()
+            choose(context, "Thinking", THINKING_LEVELS, store.thinking) {
+                store.thinking = it
+                build()
             }
         })
         content.section("Your taste (optional)")
@@ -359,11 +366,20 @@ private fun showAi(context: Context, store: Store, saved: () -> Unit) {
             answer.setTextColor(WHITE)
             answer.text = "Asking ${store.aiProvider}...\n"
             var first = true
+            var answering = false
             ask {
                 try {
                     val request = question.text.toString().ifBlank { "3 popular space movies" }
-                    val ideas = Ai.suggest(store, request) { piece ->
+                    val ideas = Ai.suggest(store, request, { thought ->
                         answer.post {
+                            if (first) answer.text = "Thinking:\n"
+                            first = false
+                            answer.append(thought)
+                        }
+                    }) { piece ->
+                        answer.post {
+                            if (!answering && !first) answer.append("\n\nAnswer:\n")
+                            answering = true
                             if (first) answer.text = ""
                             first = false
                             answer.append(piece)
@@ -526,7 +542,7 @@ private fun showProviders(context: Context, store: Store, saved: () -> Unit) {
         Action("Save", true) { dialog ->
             val off = boxes.filter { !it.second.isChecked }.map { it.first }.toSet()
             store.disabled = off
-            StrictLog.add("Providers turned off: ${off.joinToString().ifEmpty { "none" }}")
+            BloodLog.add("Providers turned off: ${off.joinToString().ifEmpty { "none" }}")
             dialog.dismiss()
             saved()
         }
@@ -556,7 +572,7 @@ private fun showLanguage(context: Context, store: Store, saved: () -> Unit) {
     choose(context, "Source language", choices, languageText(store)) { choice ->
         store.language = if (choice == "No preference") OFF else choice.substringBefore(' ')
         store.onlyLanguage = choice.endsWith(" only")
-        StrictLog.add("Language set to $choice")
+        BloodLog.add("Language set to $choice")
         saved()
     }
 }
@@ -576,21 +592,21 @@ private fun diagnostics(context: Context, store: Store): String {
         "  $name: ${if (name in store.disabled) "off" else store.status(name) ?: "not searched"}"
     }
     return """
-        |Strict Search $VERSION | CloudStream $app | Android ${Build.VERSION.RELEASE} (${Build.VERSION.SDK_INT}) | ${Build.MANUFACTURER} ${Build.MODEL}
+        |Blood $VERSION | CloudStream $app | Android ${Build.VERSION.RELEASE} (${Build.VERSION.SDK_INT}) | ${Build.MANUFACTURER} ${Build.MODEL}
         |Language: ${languageText(store)} | at once: ${store.concurrency} | wait: ${store.waitSeconds} s
         |AI: ${store.aiProvider}, model '${store.aiValue("model")}', key ${if (store.aiValue("key").isBlank()) "not set" else "set"}
         |Filter: ${FILTERS[store.filterValue("preset", 0).coerceIn(0, FILTERS.lastIndex)]}, brightness ${store.filterValue("brightness", 0)}, contrast ${store.filterValue("contrast", 100)}, colour ${store.filterValue("saturation", 100)}
-        |Detailed logging: ${StrictLog.verbose} | app memory used: ${Runtime.getRuntime().let { (it.totalMemory() - it.freeMemory()) / 1_048_576 }} of ${Runtime.getRuntime().maxMemory() / 1_048_576} MB
+        |Detailed logging: ${BloodLog.verbose} | app memory used: ${Runtime.getRuntime().let { (it.totalMemory() - it.freeMemory()) / 1_048_576 }} of ${Runtime.getRuntime().maxMemory() / 1_048_576} MB
         |Selected search providers: ${selectedProviders()?.joinToString() ?: "unknown"}
         |Providers:
     """.trimMargin() + "\n" + providers
 }
 
 private fun fullReport(context: Context, store: Store): String {
-    val previous = StrictLog.previous()
+    val previous = BloodLog.previous()
     return diagnostics(context, store) +
         (if (previous.isBlank()) "" else "\n\n===== PREVIOUS APP RUN =====\n$previous") +
-        "\n\n===== THIS RUN =====\n" + StrictLog.text()
+        "\n\n===== THIS RUN =====\n" + BloodLog.text()
 }
 
 /** Writes the whole log into the phone's Downloads folder. */
@@ -602,7 +618,7 @@ private fun saveLog(context: Context, store: Store) {
     try {
         val time = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date())
         val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, "strict-search-log-$time.txt")
+            put(MediaStore.Downloads.DISPLAY_NAME, "blood-log-$time.txt")
             put(MediaStore.Downloads.MIME_TYPE, "text/plain")
         }
         val resolver = context.contentResolver
@@ -610,9 +626,9 @@ private fun saveLog(context: Context, store: Store) {
             ?: error("No file created")
         resolver.openOutputStream(uri)?.use { it.write(fullReport(context, store).toByteArray()) }
             ?: error("File not writable")
-        toast(context, "Saved in Downloads: strict-search-log-$time.txt")
+        toast(context, "Saved in Downloads: blood-log-$time.txt")
     } catch (e: Throwable) {
-        StrictLog.error("Saving the log", e)
+        BloodLog.error("Saving the log", e)
         toast(context, "Could not save, use Copy")
     }
 }
@@ -632,8 +648,8 @@ private fun showLogs(context: Context, store: Store) {
     val chips = context.column()
 
     fun render() {
-        shownChanges = StrictLog.changes
-        val (total, latest) = StrictLog.recent(filter, search.text.toString(), 300)
+        shownChanges = BloodLog.changes
+        val (total, latest) = BloodLog.recent(filter, search.text.toString(), 300)
         // Newest first; only part is drawn so the screen stays quick
         val visible = latest.asReversed()
         count.text = "$total entries, newest first" +
@@ -686,7 +702,7 @@ private fun showLogs(context: Context, store: Store) {
     })
     render()
 
-    fun detailText() = if (StrictLog.verbose) "Detailed logging: ON (tap to stop)" else "Detailed logging: off (tap to start)"
+    fun detailText() = if (BloodLog.verbose) "Detailed logging: ON (tap to stop)" else "Detailed logging: off (tap to start)"
     val detail = context.label(detailText(), 12.5f, ACCENT_LIGHT, true).apply {
         gravity = Gravity.CENTER
         background = context.rounded(CARD, 20)
@@ -696,9 +712,9 @@ private fun showLogs(context: Context, store: Store) {
     }
     detail.setOnClickListener {
         store.verbose = !store.verbose
-        StrictLog.verbose = store.verbose
+        BloodLog.verbose = store.verbose
         detail.text = detailText()
-        StrictLog.add("Detailed logging ${if (store.verbose) "on" else "off"}")
+        BloodLog.add("Detailed logging ${if (store.verbose) "on" else "off"}")
     }
 
     val top = context.column().apply {
@@ -709,16 +725,16 @@ private fun showLogs(context: Context, store: Store) {
     }
     val dialog = screen(context, "Logs (live)", output, listOf(
         Action("Clear") {
-            StrictLog.clear()
+            BloodLog.clear()
             render()
         },
         Action("Save file") { saveLog(context, store) },
         Action("Close") { it.dismiss() },
         Action("Copy", true) {
             val report = diagnostics(context, store) + "\n\nFilter: $filter\n" +
-                newest(StrictLog.entries(filter, search.text.toString()).joinToString("\n"), 100_000)
+                newest(BloodLog.entries(filter, search.text.toString()).joinToString("\n"), 100_000)
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("Strict Search logs", report))
+            clipboard.setPrimaryClip(ClipData.newPlainText("Blood logs", report))
             toast(context, "Logs copied")
         }
     ), top)
@@ -728,7 +744,7 @@ private fun showLogs(context: Context, store: Store) {
     handler.post(object : Runnable {
         override fun run() {
             if (!dialog.isShowing) return
-            if (shownChanges != StrictLog.changes) render()
+            if (shownChanges != BloodLog.changes) render()
             handler.postDelayed(this, 400)
         }
     })

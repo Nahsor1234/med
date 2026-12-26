@@ -8,6 +8,9 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import com.lagradost.cloudstream3.CommonActivity
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
@@ -15,6 +18,33 @@ import android.view.ViewTreeObserver
 import java.util.WeakHashMap
 
 object VideoFilter : Application.ActivityLifecycleCallbacks {
+    private val handler = Handler(Looper.getMainLooper())
+    private var reported = ""
+
+    // Checks again every second, in case the player appeared without a layout event
+    private val recheck = object : Runnable {
+        override fun run() {
+            safely {
+                current()?.let { if (watched[it] == null) watch(it) }
+                if (paint != null) {
+                    val count = watched.keys.toList().sumOf { apply(it.window.decorView) }
+                    val state = "VIDEO filter on: ${watched.size} screens, $count video views"
+                    if (state != reported) {
+                        reported = state
+                        BloodLog.add(state)
+                    }
+                }
+            }
+            handler.postDelayed(this, 1000)
+        }
+    }
+
+    private fun current(): Activity? = try {
+        CommonActivity.activity
+    } catch (e: Throwable) {
+        null
+    }
+
     private var app: Application? = null
     private var paint: Paint? = null
     private val watched = WeakHashMap<Activity, ViewTreeObserver.OnGlobalLayoutListener>()
@@ -25,10 +55,13 @@ object VideoFilter : Application.ActivityLifecycleCallbacks {
         stop()
         app = (context.applicationContext as? Application)?.also { it.registerActivityLifecycleCallbacks(this) }
         update(store)
-        (context as? Activity)?.let { watch(it) }
+        ((context as? Activity) ?: current())?.let { watch(it) }
+        handler.post(recheck)
     }
 
     fun stop() = safely {
+        handler.removeCallbacks(recheck)
+        reported = ""
         app?.unregisterActivityLifecycleCallbacks(this)
         app = null
         paint = null
@@ -47,6 +80,7 @@ object VideoFilter : Application.ActivityLifecycleCallbacks {
             store.filterValue("saturation", 100)
         )?.let { Paint().apply { colorFilter = ColorMatrixColorFilter(ColorMatrix(it)) } }
         watched.keys.toList().forEach { apply(it.window.decorView) }
+        BloodLog.add("VIDEO filter set to ${FILTERS[preset]}")
     }
 
     fun watch(activity: Activity) = safely {
@@ -66,19 +100,26 @@ object VideoFilter : Application.ActivityLifecycleCallbacks {
         }
     }
 
-    private fun apply(view: View) {
+    /** Paints every video view under [view] and returns how many there are. */
+    private fun apply(view: View): Int {
         if (view is TextureView) {
             val wanted = paint
             if (wanted != null) {
                 if (painted[view] !== wanted) {
                     view.setLayerPaint(wanted)
+                    view.invalidate()
                     painted[view] = wanted
-                    StrictLog.add("VIDEO filter applied to surface ${view.width}x${view.height}")
+                    BloodLog.add("VIDEO filter applied to surface ${view.width}x${view.height}")
                 }
-            } else if (painted.remove(view) != null) view.setLayerPaint(null)
-        } else if (view is ViewGroup) {
-            for (i in 0 until view.childCount) apply(view.getChildAt(i))
+            } else if (painted.remove(view) != null) {
+                view.setLayerPaint(null)
+                view.invalidate()
+            }
+            return 1
         }
+        var count = 0
+        if (view is ViewGroup) for (i in 0 until view.childCount) count += apply(view.getChildAt(i))
+        return count
     }
 
     // A filter problem must never crash the app
@@ -86,7 +127,7 @@ object VideoFilter : Application.ActivityLifecycleCallbacks {
         try {
             block()
         } catch (e: Throwable) {
-            StrictLog.add("Video filter ERROR ${e.javaClass.simpleName}: ${e.message}")
+            BloodLog.add("Video filter ERROR ${e.javaClass.simpleName}: ${e.message}")
         }
     }
 

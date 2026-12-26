@@ -1,4 +1,4 @@
-version = 8
+version = 9
 
 dependencies {
     // Provided by the CloudStream app at runtime
@@ -7,7 +7,7 @@ dependencies {
 }
 
 cloudstream {
-    description = "Strict title search, one card per title, preferred language sources"
+    description = "Title search with one card per title, preferred language sources"
     authors = listOf("Nahsor1234")
     status = 3 // beta
     tvTypes = listOf("Movie", "TvSeries", "Anime")

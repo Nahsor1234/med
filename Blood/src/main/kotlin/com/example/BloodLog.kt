@@ -19,10 +19,10 @@ class LogLine(val time: String, var message: String) {
 }
 
 /** The newest entries, also written to a file so they survive a restart or crash. */
-object StrictLog {
+object BloodLog {
     private val lines = ArrayDeque<LogLine>()
     private val secrets = HashSet<String>()
-    private val writer = Executors.newSingleThreadExecutor { Thread(it, "strict-log").apply { isDaemon = true } }
+    private val writer = Executors.newSingleThreadExecutor { Thread(it, "blood-log").apply { isDaemon = true } }
     private var file: File? = null
     private var old: File? = null
     private var chars = 0
@@ -42,8 +42,8 @@ object StrictLog {
 
     fun init(context: Context) {
         try {
-            val current = File(context.filesDir, "strict_search.log")
-            val previous = File(context.filesDir, "strict_search_previous.log")
+            val current = File(context.filesDir, "blood.log")
+            val previous = File(context.filesDir, "blood_previous.log")
             if (current.exists()) {
                 previous.delete()
                 current.renameTo(previous)
@@ -51,7 +51,7 @@ object StrictLog {
             file = current
             old = previous
         } catch (e: Throwable) {
-            Log.w("StrictSearch", "No log file: ${e.message}")
+            Log.w("Blood", "No log file: ${e.message}")
         }
     }
 
@@ -90,7 +90,7 @@ object StrictLog {
                 if (target.length() > MAX_FILE) target.writeText(text().takeLast(MAX_FILE.toInt() / 2) + "\n")
                 else target.appendText(line + "\n")
             } catch (e: Throwable) {
-                Log.w("StrictSearch", "Log not saved: ${e.message}")
+                Log.w("Blood", "Log not saved: ${e.message}")
             }
         }
     }
@@ -99,7 +99,7 @@ object StrictLog {
     fun add(message: String) {
         val line = push(message)
         save(line.toString())
-        Log.i("StrictSearch", line.message)
+        Log.i("Blood", line.message)
     }
 
     /** An error with where it happened. */
@@ -110,7 +110,7 @@ object StrictLog {
 
     /** An entry that grows piece by piece. Call [done] at the end. */
     class Live internal constructor(private val line: LogLine) {
-        fun append(text: String) = synchronized(StrictLog) {
+        fun append(text: String) = synchronized(BloodLog) {
             if (line.message.length < MAX_LENGTH) {
                 val before = line.message.length
                 line.message = clean(line.message + text)
@@ -121,7 +121,7 @@ object StrictLog {
             changes++
         }
 
-        fun done() = synchronized(StrictLog) { save(line.toString()) }
+        fun done() = synchronized(BloodLog) { save(line.toString()) }
     }
 
     @Synchronized
