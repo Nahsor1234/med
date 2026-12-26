@@ -1,12 +1,12 @@
-// UNTESTED: not compiled or run.
 package com.example
 
+import android.content.Context
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.TvType
-import com.lagradost.cloudstream3.plugins.BasePlugin
 import com.lagradost.cloudstream3.plugins.CloudstreamPlugin
+import com.lagradost.cloudstream3.plugins.Plugin
 import java.text.Normalizer
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -16,9 +16,12 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
 
 @CloudstreamPlugin
-class StrictSearchPlugin : BasePlugin() {
-    override fun load() {
+class StrictSearchPlugin : Plugin() {
+    override fun load(context: Context) {
         registerMainAPI(StrictSearchProvider())
+        // Gear button on the extension
+        openSettings = { showLogs(it) }
+        StrictLog.add("Strict Search loaded")
     }
 }
 
@@ -37,17 +40,40 @@ class StrictSearchProvider : MainAPI() {
             APIHolder.allProviders.toList()
         }.filter { it !== this }
 
-        return coroutineScope {
-            others.map { api -> async { safeSearch(api, query) } }.awaitAll()
+        StrictLog.add("SEARCH '$query' (matching '$wanted') in ${others.size} providers")
+
+        val results = coroutineScope {
+            others.map { api -> async { searchAndFilter(api, query, wanted) } }.awaitAll()
         }.flatten()
-            // Whole words only: "ran" does not match "ranma"
-            .filter { " ${normalize(it.name)} ".contains(" $wanted ") }
             // Exact titles first
             .sortedBy { if (normalize(it.name) == wanted) 0 else 1 }
+
+        StrictLog.add("DONE '$query': ${results.size} results shown")
+        return results
     }
 
-    private suspend fun safeSearch(api: MainAPI, query: String): List<SearchResponse> =
-        withTimeoutOrNull(15_000) {
+    private suspend fun searchAndFilter(
+        api: MainAPI,
+        query: String,
+        wanted: String
+    ): List<SearchResponse> {
+        val start = System.currentTimeMillis()
+        val found = safeSearch(api, query) ?: return emptyList()
+        // Whole words only: "ran" does not match "ranma"
+        val (kept, removed) = found.partition { " ${normalize(it.name)} ".contains(" $wanted ") }
+        val examples = if (removed.isEmpty()) "" else
+            ", removed e.g. " + removed.take(3).joinToString(" | ") { it.name }
+        StrictLog.add(
+            "${api.name}: got ${found.size}, kept ${kept.size}, " +
+                "${System.currentTimeMillis() - start} ms$examples"
+        )
+        return kept
+    }
+
+    // null = the provider failed or was too slow (already logged)
+    private suspend fun safeSearch(api: MainAPI, query: String): List<SearchResponse>? {
+        var failed = false
+        val found = withTimeoutOrNull(15_000) {
             try {
                 // Paged search (as the app calls it) also covers providers
                 // that only implement the old search(query)
@@ -55,9 +81,14 @@ class StrictSearchProvider : MainAPI() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                emptyList<SearchResponse>() // one broken provider must not break all
+                failed = true // one broken provider must not break all
+                StrictLog.add("${api.name}: ERROR ${e.javaClass.simpleName}: ${e.message?.take(150)}")
+                null
             }
-        } ?: emptyList()
+        }
+        if (found == null && !failed) StrictLog.add("${api.name}: TIMEOUT after 15 s")
+        return found
+    }
 
     // "Ranma ½", "Ranma½" and "Ranma 1/2" all become "ranma 12"
     private fun normalize(title: String): String {
