@@ -426,7 +426,7 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
         titleHint: String,
         isCasting: Boolean,
         subtitleCallback: (SubtitleFile) -> Unit,
-        collector: Collector
+        collector: Collector<ExtractorLink>
     ) {
         var count = 0
         guarded(api.name, "sources", 40_000) {
