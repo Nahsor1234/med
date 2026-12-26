@@ -25,8 +25,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val PICTURE_URL =
-    "https://w.wallhaven.cc/full/42/wallhaven-42moo6.jpg"
-private const val PICTURE_FILE = "blood_preview_42moo6.jpg"
+    "https://raw.githubusercontent.com/Nahsor1234/med/main/preview.jpg"
+private const val PICTURE_FILE = "blood_preview_repo.jpg"
 
 // The picture saved by version 14, used only if the chosen one cannot be loaded
 private const val BACKUP_FILE = "blood_preview.jpg"
