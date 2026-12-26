@@ -211,20 +211,8 @@ object Ai {
 
     private fun message(role: String, text: String) = JSONObject().put("role", role).put("content", text)
 
-    suspend fun suggest(
-        store: Store,
-        request: String,
-        use: String = SEARCH,
-        extra: String = store.aiTaste,
-        watched: List<String> = emptyList(),
-        onThought: (String) -> Unit = {},
-        onText: (String) -> Unit = {}
-    ): List<Idea> {
-        val model = store.aiValue("model").removePrefix("models/")
-        require(model.isNotBlank()) { "Choose a model in Blood AI settings" }
-        val today = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())
-        val system = systemPrompt(today, store.language, extra, watched)
-
+    /** The provider's address and body for one instruction and one message. */
+    private fun requestFor(store: Store, model: String, system: String, request: String): Pair<String, JSONObject> {
         val path: String
         val body: JSONObject
         when (store.aiProvider) {
@@ -248,6 +236,34 @@ object Ai {
                 )
             }
         }
+        return path to body
+    }
+
+    /** One plain question to the chosen AI. Returns its whole reply. */
+    suspend fun ask(store: Store, system: String, request: String): String {
+        val model = store.aiValue("model").removePrefix("models/")
+        require(model.isNotBlank()) { "Choose a model in Blood AI settings" }
+        val (path, body) = requestFor(store, model, system, request)
+        addThinking(store.aiProvider, model, "Default", body)
+        BloodLog.add("AI SENT to ${store.aiProvider}, model $model\nRequest: filter settings")
+        return stream(store, path, body, onThought = {}, onText = {}, onStop = {})
+    }
+
+    suspend fun suggest(
+        store: Store,
+        request: String,
+        use: String = SEARCH,
+        extra: String = store.aiTaste,
+        watched: List<String> = emptyList(),
+        onThought: (String) -> Unit = {},
+        onText: (String) -> Unit = {}
+    ): List<Idea> {
+        val model = store.aiValue("model").removePrefix("models/")
+        require(model.isNotBlank()) { "Choose a model in Blood AI settings" }
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())
+        val system = systemPrompt(today, store.language, extra, watched)
+
+        val (path, body) = requestFor(store, model, system, request)
         val level = store.thinking(use)
         val plain = body.toString()
         addThinking(store.aiProvider, model, level, body)

@@ -146,7 +146,7 @@ private fun editTopic(context: Context, store: Store, old: Topic?, fixedName: Bo
     content.section("Your instructions for the AI (optional)")
     val prompt = context.input(old?.prompt.orEmpty(), "e.g. only after 2015, high rating, with Hindi dub", lines = 4)
     content.addSpaced(prompt)
-    screen(context, if (old == null) "Add AI row" else "Edit ${old.name}", content, listOf(
+    popup(context, if (old == null) "Add AI row" else "Edit ${old.name}", content, listOf(
         Action("Cancel") { it.dismiss() },
         Action("Save", true) { dialog ->
             val topic = Topic(name.text.toString().trim(), prompt.text.toString().trim())

@@ -28,7 +28,7 @@ object VideoFilter : Application.ActivityLifecycleCallbacks {
     private var lastError = ""
     private var app: Application? = null
     private var paint: Paint? = null
-    private var sharpness = 0
+    private var active: Look? = null
     private var store: Store? = null
 
     private class Watch(val layout: ViewTreeObserver.OnGlobalLayoutListener, val draw: ViewTreeObserver.OnPreDrawListener)
@@ -83,7 +83,7 @@ object VideoFilter : Application.ActivityLifecycleCallbacks {
         app?.unregisterActivityLifecycleCallbacks(this)
         app = null
         paint = null
-        sharpness = 0
+        active = null
         store = null
         scanAll()
         watched.keys.forEach { removeFilterButton(it.window.decorView) }
@@ -93,7 +93,7 @@ object VideoFilter : Application.ActivityLifecycleCallbacks {
     /** Call after a setting changes. */
     fun update(store: Store) = onMain {
         val look = store.look
-        sharpness = if (canSharpen) look.sharpness else 0
+        active = look
         paint = filterMatrix(look)?.let { Paint().apply { colorFilter = ColorMatrixColorFilter(ColorMatrix(it)) } }
         reported = ""
         scanAll()
@@ -199,7 +199,7 @@ object VideoFilter : Application.ActivityLifecycleCallbacks {
         val wanted = paint
         if (painted[view] === wanted) return
         view.setLayerPaint(wanted)
-        sharpen(view, if (wanted == null) 0 else sharpness)
+        enhance(view, if (wanted == null) null else active)
         view.invalidate()
         if (wanted == null) painted.remove(view) else painted[view] = wanted
     }
