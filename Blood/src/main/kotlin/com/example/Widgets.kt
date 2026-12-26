@@ -3,6 +3,7 @@ package com.example
 
 import android.app.Dialog
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
@@ -22,6 +23,7 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 
 // Neutral greys, red only as the accent
@@ -60,7 +62,36 @@ internal fun LinearLayout.addSpaced(view: View, top: Int = 8) {
 
 internal class Action(val text: String, val primary: Boolean = false, val run: (Dialog) -> Unit)
 
-/** Dark panel: title, scrolling content, buttons at the bottom. */
+/** Every page has the same size, so a sub-page takes the place of the one below it. */
+internal fun pageSize(context: Context, dialog: Dialog) {
+    dialog.window?.apply {
+        setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        setLayout(
+            (context.resources.displayMetrics.widthPixels * 0.98).toInt(),
+            (context.resources.displayMetrics.heightPixels * 0.94).toInt()
+        )
+    }
+}
+
+internal fun Context.pagePanel() = column().apply {
+    background = rounded(BACKGROUND, 20)
+    setPadding(dp(16), dp(12), dp(16), dp(12))
+}
+
+/** A round 44 dp button holding one symbol. */
+internal fun Context.iconButton(symbol: String, description: String, onClick: () -> Unit) =
+    label(symbol, 18f, bold = true).apply {
+        gravity = Gravity.CENTER
+        background = rounded(CARD, 22)
+        contentDescription = description
+        minWidth = dp(44)
+        minHeight = dp(44)
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { onClick() }
+    }
+
+/** A sub-page: back arrow and title, scrolling content, buttons at the bottom if any. */
 internal fun screen(
     context: Context,
     title: String,
@@ -70,40 +101,37 @@ internal fun screen(
 ): Dialog {
     val dialog = Dialog(context)
     dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-    val panel = context.column().apply {
-        background = context.rounded(BACKGROUND, 20)
-        setPadding(context.dp(16), context.dp(18), context.dp(16), context.dp(14))
-    }
-    panel.addView(context.label(title, 22f, bold = true))
+    val panel = context.pagePanel()
+    val top = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+    top.addView(context.iconButton("\u2190", "Back") { dialog.cancel() })
+    top.addView(context.label(title, 20f, bold = true),
+        LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = context.dp(12) })
+    panel.addView(top)
     header?.let { panel.addSpaced(it, 10) }
     // The scrolling part takes all the height left between header and buttons
     val scroll = ScrollView(context)
     scroll.addView(content)
     panel.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = context.dp(10) })
 
-    val bar = LinearLayout(context).apply { gravity = Gravity.END }
-    actions.forEach { action ->
-        val button = context.label(action.text, 14f, bold = true).apply {
-            gravity = Gravity.CENTER
-            background = context.rounded(if (action.primary) ACCENT else CARD, 22)
-            setPadding(context.dp(14), context.dp(10), context.dp(14), context.dp(10))
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { action.run(dialog) }
+    if (actions.isNotEmpty()) {
+        val bar = LinearLayout(context).apply { gravity = Gravity.END }
+        actions.forEach { action ->
+            val button = context.label(action.text, 14f, bold = true).apply {
+                gravity = Gravity.CENTER
+                background = context.rounded(if (action.primary) ACCENT else CARD, 22)
+                setPadding(context.dp(18), context.dp(11), context.dp(18), context.dp(11))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { action.run(dialog) }
+            }
+            bar.addView(button, LinearLayout.LayoutParams(-2, -2).apply { marginStart = context.dp(8) })
         }
-        bar.addView(button, LinearLayout.LayoutParams(-2, -2).apply { marginStart = context.dp(8) })
+        panel.addSpaced(bar, 12)
     }
-    panel.addSpaced(bar, 14)
 
     dialog.setContentView(panel)
     dialog.show()
-    dialog.window?.apply {
-        setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        setLayout(
-            (context.resources.displayMetrics.widthPixels * 0.98).toInt(),
-            (context.resources.displayMetrics.heightPixels * 0.94).toInt()
-        )
-    }
+    pageSize(context, dialog)
     return dialog
 }
 
@@ -143,9 +171,9 @@ internal fun popup(context: Context, title: String, content: View, actions: List
 internal enum class Icon { SEARCH, PROVIDERS, AI, FILTERS, PALETTE, BOLT, HOME, CLOCK, LOGS, PIN }
 
 /** Simple line icons drawn on a 24 x 24 grid. */
-private class LineIcon(private val icon: Icon) : Drawable() {
+private class LineIcon(private val icon: Icon, tint: Int = ACCENT_LIGHT) : Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ACCENT_LIGHT
+        color = tint
         style = Paint.Style.STROKE
         strokeWidth = 1.7f
         strokeCap = Paint.Cap.ROUND
@@ -196,6 +224,8 @@ private class LineIcon(private val icon: Icon) : Drawable() {
     override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
 
+internal fun Context.iconView(icon: Icon, color: Int) = ImageView(this).apply { setImageDrawable(LineIcon(icon, color)) }
+
 /** One row: title, current value and an arrow. Put several into a [group]. */
 internal fun Context.item(title: String, detail: String, color: Int = GREY, icon: Icon? = null, onClick: () -> Unit) =
     LinearLayout(this).apply {
@@ -225,8 +255,7 @@ internal fun LinearLayout.group(name: String?, rows: List<View>) {
     if (name != null) {
         val header = LinearLayout(context).apply {
             addView(context.label(name, 14f, ACCENT_LIGHT, true), LinearLayout.LayoutParams(0, -2, 1f))
-            addView(context.label("${rows.size} setting${if (rows.size == 1) "" else "s"}", 12.5f, GREY))
-        }
+                    }
         addSpaced(header, 18)
     }
     val card = context.column().apply { background = context.rounded(CARD, 18) }
@@ -277,4 +306,19 @@ internal fun choose(context: Context, title: String, choices: List<String>, curr
         }, 6)
     }
     dialog = popup(context, title, content, listOf(Action("Cancel") { it.dismiss() }))
+}
+
+/** A row with an on/off switch. The whole row can be tapped. */
+internal fun Context.switchItem(title: String, detail: String, on: Boolean, icon: Icon? = null, flip: () -> Unit): View {
+    val row = item(title, detail, GREY, icon, flip)
+    row.removeViewAt(row.childCount - 1) // the arrow
+    val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+    row.addView(Switch(this).apply {
+        isChecked = on
+        isClickable = false
+        isFocusable = false
+        thumbTintList = ColorStateList(states, intArrayOf(ACCENT, GREY))
+        trackTintList = ColorStateList(states, intArrayOf(ACCENT_LIGHT, EDGE))
+    })
+    return row
 }

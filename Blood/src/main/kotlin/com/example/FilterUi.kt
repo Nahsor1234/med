@@ -152,12 +152,32 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
         draw()
     }
 
+    var section = "Presets"
+
     fun build() {
         content.removeAllViews()
         thumbnails.clear()
         val current = store.look
 
-        (PRESETS + store.savedLooks).chunked(3).forEach { row ->
+        val chips = LinearLayout(context)
+        listOf("Presets", "Adjust", "My filters").forEach { name ->
+            val chip = context.label(name, 13.5f, bold = name == section).apply {
+                gravity = Gravity.CENTER
+                background = context.rounded(if (name == section) ACCENT else CARD, 20)
+                setPadding(0, context.dp(10), 0, context.dp(10))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { section = name; build() }
+            }
+            chips.addView(chip, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = context.dp(6) })
+        }
+        content.addSpaced(chips, 0)
+
+        val tiles = if (section == "Presets") PRESETS else if (section == "My filters") store.savedLooks else emptyList()
+        if (section == "My filters" && tiles.isEmpty()) {
+            content.addSpaced(context.label("No saved filters yet. Save one below or ask AI.", 13f, GREY), 12)
+        }
+        tiles.chunked(3).forEach { row ->
             val line = LinearLayout(context)
             row.forEach { look ->
                 val chosen = look.name == current.name
@@ -184,6 +204,8 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
         }
         draw()
 
+        content.addSpaced(context.label("In use: ${current.name}", 12.5f, GREY), 8)
+
         fun slider(title: String, low: Int, high: Int, value: Int, change: (Look, Int) -> Look) {
             val text = context.label("$title: $value", 14f, bold = true)
             content.addSpaced(text, 14)
@@ -209,17 +231,19 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
                 })
             })
         }
-        slider("Brightness", -50, 50, current.brightness) { look, v -> look.copy(brightness = v) }
-        slider("Contrast", 50, 150, current.contrast) { look, v -> look.copy(contrast = v) }
-        slider("Colour strength", 0, 200, current.saturation) { look, v -> look.copy(saturation = v) }
-        slider("Warmth", -50, 50, current.warmth) { look, v -> look.copy(warmth = v) }
-        slider("Tint", -50, 50, current.tint) { look, v -> look.copy(tint = v) }
-        if (canEnhance) {
-            slider("Gamma", 50, 150, current.gamma) { look, v -> look.copy(gamma = v) }
-            slider("Shadows", -50, 50, current.shadows) { look, v -> look.copy(shadows = v) }
-            slider("Highlights", -50, 50, current.highlights) { look, v -> look.copy(highlights = v) }
-            slider("Sharpness", 0, 100, current.sharpness) { look, v -> look.copy(sharpness = v) }
-        } else content.addSpaced(context.label("Gamma, shadows, highlights and sharpness need Android 13 or newer.", 12.5f, GREY), 14)
+        if (section == "Adjust") {
+            slider("Brightness", -50, 50, current.brightness) { look, v -> look.copy(brightness = v) }
+            slider("Contrast", 50, 150, current.contrast) { look, v -> look.copy(contrast = v) }
+            slider("Colour strength", 0, 200, current.saturation) { look, v -> look.copy(saturation = v) }
+            slider("Warmth", -50, 50, current.warmth) { look, v -> look.copy(warmth = v) }
+            slider("Tint", -50, 50, current.tint) { look, v -> look.copy(tint = v) }
+            if (canEnhance) {
+                slider("Gamma", 50, 150, current.gamma) { look, v -> look.copy(gamma = v) }
+                slider("Shadows", -50, 50, current.shadows) { look, v -> look.copy(shadows = v) }
+                slider("Highlights", -50, 50, current.highlights) { look, v -> look.copy(highlights = v) }
+                slider("Sharpness", 0, 100, current.sharpness) { look, v -> look.copy(sharpness = v) }
+            } else content.addSpaced(context.label("Gamma, shadows, highlights and sharpness need Android 13 or newer.", 12.5f, GREY), 14)
+        }
 
         val mine = store.savedLooks.firstOrNull { it.name == store.look.name }
         fun save(name: String, replace: String?): Boolean {
@@ -241,7 +265,7 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
             }
             return false
         }
-        content.group("My filters", listOfNotNull(
+        if (section != "Presets") content.group(null, listOfNotNull(
             context.item("Save as new", "Keep the current sliders under a name") {
                 val name = store.look.name.takeIf { n -> n != EDITED && PRESETS.none { it.name == n } && mine == null }
                 askText(context, "Save filter", name.orEmpty(), "My filter", 1, "Save") { save(it, null) }
@@ -281,7 +305,7 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
             use(added)
             build()
         }
-        content.group("Ask AI", listOf(
+        if (section == "My filters") content.group("Ask AI", listOf(
             context.item("Ask AI", "Describe the look you want") {
                 askText(context, "What look do you want?", "", "e.g. clearer dark scenes, natural skin", 3, "Ask") {
                     askAi(context, store, it, ::applyFromAi)
@@ -309,7 +333,7 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
         }
     }
     val top = context.column().apply {
-        addView(preview, LinearLayout.LayoutParams(-1, context.dp(180)))
+        addView(preview, LinearLayout.LayoutParams(-1, context.dp(170)))
         addSpaced(original, 6)
     }
     val job: Job = CoroutineScope(Dispatchers.Main).launch {
@@ -322,7 +346,7 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
         preview.setPicture(loaded)
         thumbnails.forEach { it.second.setImageBitmap(loaded) }
     }
-    val dialog: Dialog = screen(context, "Video filter", content, listOf(Action("Done", true) { it.dismiss() }), top)
+    val dialog: Dialog = screen(context, "Video filter", content, emptyList(), top)
     dialog.setOnDismissListener {
         job.cancel()
         saved()

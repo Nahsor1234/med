@@ -4,14 +4,14 @@ package com.example
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
+import android.widget.LinearLayout
 
 private const val MAX_TOPICS = 8
 private const val OWN_TOPIC = "My own AI topic"
 
-internal fun showHomeRows(context: Context, store: Store, saved: () -> Unit) {
-    val content = context.column()
-    var changed = false
-
+/** Fills the Home tab. [changed] marks that Home must be reloaded; [build] draws the tab again. */
+internal fun homeRows(context: Context, store: Store, content: LinearLayout, changed: () -> Unit, build: () -> Unit) {
     fun title(key: String) = BUILT_IN_ROWS[key] ?: key.removePrefix("ai|")
 
     fun status(topic: Topic): String {
@@ -31,109 +31,119 @@ internal fun showHomeRows(context: Context, store: Store, saved: () -> Unit) {
             store.removePicks(name)
         }
         store.rows = rows - key
-        changed = true
+        changed()
     }
 
-    fun build() {
-        content.removeAllViews()
-        fun rowMenu(key: String) {
-            val topic = store.topics.firstOrNull { topicKey(it.name) == key }
-            val choices = listOfNotNull("Move up", "Move down", "Edit".takeIf { topic != null }, "Remove")
-            choose(context, title(key), choices, "") { pick ->
-                val rows = store.rows.toMutableList()
-                val at = rows.indexOf(key)
-                when (pick) {
-                    "Move up", "Move down" -> {
-                        val to = at + if (pick == "Move up") -1 else 1
-                        if (at >= 0 && to in rows.indices) {
-                            rows.add(to, rows.removeAt(at))
-                            store.rows = rows
-                            changed = true
-                        }
+    fun move(key: String, step: Int) {
+        val rows = store.rows.toMutableList()
+        val at = rows.indexOf(key)
+        val to = at + step
+        if (at >= 0 && to in rows.indices) {
+            rows.add(to, rows.removeAt(at))
+            store.rows = rows
+            changed()
+            build()
+        }
+    }
+
+    content.section("Rows, in Home order")
+    store.rows.forEach { key ->
+        val topic = store.topics.firstOrNull { topicKey(it.name) == key }
+        val line = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = context.rounded(CARD)
+            setPadding(context.dp(12), context.dp(6), context.dp(6), context.dp(6))
+        }
+        val text = context.column().apply {
+            addView(context.label(title(key), 15f, bold = true))
+            addView(context.label(topic?.let { status(it) + " \u00b7 tap to edit" } ?: "Ready-made", 12f, GREY))
+            if (topic != null) {
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    editTopic(context, store, topic, topic.name == RECOMMENDED) { changed(); build() }
+                }
+            }
+        }
+        line.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
+        line.addView(context.iconButton("\u25b2", "Move ${title(key)} up") { move(key, -1) })
+        line.addView(context.iconButton("\u25bc", "Move ${title(key)} down") { move(key, 1) })
+        line.addView(context.iconButton("\u2715", "Remove ${title(key)}") {
+            // An AI row holds instructions the user typed, so ask first
+            if (topic == null) { remove(key); build() }
+            else popup(context, "Remove ${topic.name}?", context.label("Its instructions are deleted too.", 14f, GREY), listOf(
+                Action("Cancel") { it.dismiss() },
+                Action("Remove", true) { it.dismiss(); remove(key); build() }
+            ))
+        })
+        content.addSpaced(line, 6)
+    }
+
+    content.group("Add and update", listOf(
+        context.item("Add row", "Trending, top, genres or AI") {
+            val rows = store.rows
+            val choices = listOfNotNull(RECOMMENDED.takeIf { topicKey(it) !in rows }, OWN_TOPIC) +
+                BUILT_IN_ROWS.filterKeys { it !in rows }.values
+            choose(context, "Add row", choices, "") { pick ->
+                val key = BUILT_IN_ROWS.entries.firstOrNull { it.value == pick }?.key
+                when {
+                    key != null -> { store.rows = store.rows + key; changed() }
+                    store.topics.size >= MAX_TOPICS -> toast(context, "At most $MAX_TOPICS AI rows")
+                    pick == RECOMMENDED -> {
+                        val topic = Topic(RECOMMENDED, "")
+                        val order = store.rows
+                        store.topics = store.topics + topic
+                        store.rows = order + topicKey(RECOMMENDED)
+                        changed()
+                        HomeTopics.refresh(store, topic, true)
+                        if (!HomeTopics.ready(store)) toast(context, "Set up AI search to fill this row")
                     }
-                    "Edit" -> editTopic(context, store, topic, topic?.name == RECOMMENDED) { changed = true; build() }
-                    "Remove" -> remove(key)
+                    else -> editTopic(context, store, null, false) { changed(); build() }
                 }
                 build()
             }
-        }
-
-        content.group("Rows, in Home order", store.rows.map { key ->
-            val topic = store.topics.firstOrNull { topicKey(it.name) == key }
-            context.item(title(key), topic?.let { status(it) } ?: "Ready-made") { rowMenu(key) }
-        })
-
-        content.group("Change", listOf(
-            context.item("Add row", "Trending, top, genres or AI") {
-                val rows = store.rows
-                val choices = listOfNotNull(RECOMMENDED.takeIf { topicKey(it) !in rows }, OWN_TOPIC) +
-                    BUILT_IN_ROWS.filterKeys { it !in rows }.values
-                choose(context, "Add row", choices, "") { pick ->
-                    val key = BUILT_IN_ROWS.entries.firstOrNull { it.value == pick }?.key
-                    when {
-                        key != null -> { store.rows = store.rows + key; changed = true }
-                        store.topics.size >= MAX_TOPICS -> toast(context, "At most $MAX_TOPICS AI rows")
-                        pick == RECOMMENDED -> {
-                            val topic = Topic(RECOMMENDED, "")
-                            val order = store.rows
-                            store.topics = store.topics + topic
-                            store.rows = order + topicKey(RECOMMENDED)
-                            changed = true
-                            HomeTopics.refresh(store, topic, true)
-                            if (!HomeTopics.ready(store)) toast(context, "Set up AI search to fill this row")
-                        }
-                        else -> editTopic(context, store, null, false) { changed = true; build() }
-                    }
-                    build()
-                }
-            },
-            context.item(
-                "Send watch history to AI",
-                if (store.sendHistory) "On: recent Continue Watching titles go to ${store.aiProvider}"
-                else "Off: nothing about what you watch is sent"
-            ) {
-                store.sendHistory = !store.sendHistory
-                // Picks made with the old choice are dropped and asked again
-                store.topics.firstOrNull { it.name == RECOMMENDED }?.let {
-                    store.removePicks(it.name)
-                    HomeTopics.refresh(store, it, true)
-                }
-                changed = true
-                build()
-            },
-            context.item("Refresh AI rows", "Asks the AI again and reloads Home") {
-                val topics = store.topics
-                if (topics.isEmpty()) toast(context, "There are no AI rows")
-                else if (!HomeTopics.ready(store)) toast(context, "Set up AI search first")
-                else {
-                    toast(context, "Asking the AI...")
-                    var left = topics.size
-                    var good = 0
-                    topics.forEach { topic ->
-                        HomeTopics.refresh(store, topic, true) { ok ->
-                            Handler(Looper.getMainLooper()).post {
-                                if (ok) good++
-                                if (--left == 0) {
-                                    toast(context, "$good of ${topics.size} rows updated")
-                                    build()
-                                    reloadHome()
-                                }
+        },
+        context.switchItem(
+            "Send watch history to AI",
+            if (store.sendHistory) "On: recent Continue Watching titles go to ${store.aiProvider}"
+            else "Off: nothing about what you watch is sent",
+            store.sendHistory
+        ) {
+            store.sendHistory = !store.sendHistory
+            // Picks made with the old choice are dropped and asked again
+            store.topics.firstOrNull { it.name == RECOMMENDED }?.let {
+                store.removePicks(it.name)
+                HomeTopics.refresh(store, it, true)
+            }
+            changed()
+            build()
+        },
+        context.item("Refresh AI rows", "Asks the AI again and reloads Home") {
+            val topics = store.topics
+            if (topics.isEmpty()) toast(context, "There are no AI rows")
+            else if (!HomeTopics.ready(store)) toast(context, "Set up AI search first")
+            else {
+                toast(context, "Asking the AI...")
+                var left = topics.size
+                var good = 0
+                topics.forEach { topic ->
+                    HomeTopics.refresh(store, topic, true) { ok ->
+                        Handler(Looper.getMainLooper()).post {
+                            if (ok) good++
+                            if (--left == 0) {
+                                toast(context, "$good of ${topics.size} rows updated")
+                                build()
+                                reloadHome()
                             }
                         }
                     }
                 }
             }
-        ))
-        content.addSpaced(context.label(
-            "AI rows update once a day. Your taste from AI search settings is used by $RECOMMENDED.", 12.5f, GREY
-        ), 12)
-    }
-    build()
-    screen(context, "Home rows", content, listOf(Action("Done", true) {
-        it.dismiss()
-        saved()
-        if (changed) reloadHome()
-    }))
+        }
+    ))
+    content.addSpaced(context.label(
+        "AI rows update once a day. Your taste from AI search settings is used by $RECOMMENDED.", 12.5f, GREY
+    ), 12)
 }
 
 private fun editTopic(context: Context, store: Store, old: Topic?, fixedName: Boolean, saved: () -> Unit) {
