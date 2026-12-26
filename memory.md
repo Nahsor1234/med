@@ -106,7 +106,8 @@ Other: `Blood/build.gradle.kts` (version, description), `build.gradle.kts` + `se
 | Task | AI | Files | Status |
 |---|---|---|---|
 | v10 (owner approved) | Claude (Sonnet 5.6) | `Blood/` | Merged and published (PR #3), CI passed. Not tested on a phone |
-| Phone test of v10 | owner | none | Open |
+| v11 (owner approved, rows from Cinemeta/Kitsu): new filters, custom and saved filters, Ask AI prompt + paste, player Filter button, better preview, manageable Home rows, optional watch history | Claude (Sonnet 5.6) | `Blood/` | In progress on branch `v11` |
+| Phone test of v10 | owner | none | Owner reported the colour filter works |
 
 Facts from CloudStream v4.9.1 source:
 - The player uses a SurfaceView (`texture_view` in the layouts is on the wrong tag). Why the old filter failed.
