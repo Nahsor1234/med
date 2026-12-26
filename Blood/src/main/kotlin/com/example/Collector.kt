@@ -28,9 +28,13 @@ class Collector<T>(
     }
 
     @Synchronized
-    fun add(provider: String, key: String, item: T, languages: Set<String>) {
+    fun add(provider: String, key: String, item: T, languages: Set<String>, chosen: Boolean = false) {
         if (!seen.add(key)) return
-        if (wanted in languages) {
+        if (chosen) {
+            // The source used for the last episode: never held back or capped
+            sent++
+            out(item)
+        } else if (wanted in languages) {
             preferred++
             send(provider, item)
         } else if (wanted == OFF || released) send(provider, item)
