@@ -24,7 +24,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val PICTURE_FILE = "blood_preview.jpg"
+private const val PICTURE_URL =
+    "https://media.kitsu.app/anime/48649/poster_image/large-47f26dc6e2f3ee29bf411f719c37d90e.jpeg"
+private const val PICTURE_FILE = "blood_preview_48649.jpg"
+
+// The picture saved by version 14, used only if the chosen one cannot be loaded
+private const val BACKUP_FILE = "blood_preview.jpg"
 
 private fun decode(bytes: ByteArray): Bitmap? {
     val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -34,16 +39,26 @@ private fun decode(bytes: ByteArray): Bitmap? {
     return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
 }
 
-/** A wide picture of a popular anime, saved on the phone after the first download. */
-private suspend fun animePicture(context: Context): Bitmap? = try {
-    val file = File(context.filesDir, PICTURE_FILE)
-    var picture = if (file.exists()) decode(file.readBytes()) else null
+private fun saved(file: File): Bitmap? = if (file.exists()) decode(file.readBytes()) else null
+
+/** Downloads a picture and keeps it, or null if that fails. */
+private suspend fun download(url: String, file: File): Bitmap? = try {
+    val bytes = app.get(url).body.bytes()
+    decode(bytes)?.also { file.writeBytes(bytes) }
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Throwable) {
+    BloodLog.add("Preview picture not loaded: ${e.javaClass.simpleName}")
+    null
+}
+
+/** A popular anime picture from Kitsu, for when the chosen one cannot be loaded. */
+private suspend fun popularPicture(file: File): Bitmap? = try {
+    var picture = saved(file)
     if (picture == null) {
         for (entry in Database.row("kitsu", "series", "anime/kitsu-anime-popular").take(5)) {
             val url = Database.details(entry.source, entry.type, entry.id)?.background ?: continue
-            val bytes = app.get(url).body.bytes()
-            picture = decode(bytes) ?: continue
-            file.writeBytes(bytes)
+            picture = download(url, file) ?: continue
             break
         }
     }
@@ -51,8 +66,14 @@ private suspend fun animePicture(context: Context): Bitmap? = try {
 } catch (e: CancellationException) {
     throw e
 } catch (e: Throwable) {
-    BloodLog.add("Preview picture not loaded: ${e.javaClass.simpleName}")
+    BloodLog.add("Backup picture not loaded: ${e.javaClass.simpleName}")
     null
+}
+
+private suspend fun animePicture(context: Context): Bitmap? {
+    val file = File(context.filesDir, PICTURE_FILE)
+    return saved(file) ?: download(PICTURE_URL, file)
+        ?: popularPicture(File(context.filesDir, BACKUP_FILE))
 }
 
 private fun matrixFilter(look: Look) = filterMatrix(look)?.let { ColorMatrixColorFilter(ColorMatrix(it)) }
@@ -111,7 +132,6 @@ private fun askAi(context: Context, store: Store, wanted: String, apply: (Look) 
             askOutside(context, wanted, apply)
         } else {
             apply(look)
-            toast(context, "Applied \"${look.name}\". Use Save as new to keep it")
         }
     }
 }
@@ -242,8 +262,20 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
             }
         ))
         fun applyFromAi(look: Look) {
-            val used = store.savedLooks.any { it.name.equals(look.name, true) }
-            use(if (used) look.copy(name = "${look.name.take(20)} new") else look)
+            val list = store.savedLooks
+            // A free name, so nothing the user saved is replaced
+            val taken = (PRESETS + list).map { it.name.lowercase() } + EDITED.lowercase()
+            var name = look.name
+            var number = 2
+            while (name.lowercase() in taken) name = "${look.name.take(20)} ${number++}"
+            val added = look.copy(name = name)
+            if (list.size >= MAX_SAVED_LOOKS) {
+                toast(context, "Applied, not saved: you already have $MAX_SAVED_LOOKS filters. Delete one first")
+            } else {
+                store.savedLooks = list + added
+                toast(context, "Saved and applied \"$name\"")
+            }
+            use(added)
             build()
         }
         content.group("Ask AI", listOf(
