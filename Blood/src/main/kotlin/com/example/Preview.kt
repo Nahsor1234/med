@@ -65,7 +65,7 @@ fun samplePicture(): Bitmap {
 }
 
 class FilterPreview(context: Context) : View(context) {
-    private val picture = samplePicture()
+    private var picture = samplePicture()
     private val plain = Paint(Paint.FILTER_BITMAP_FLAG)
     private val filtered = Paint(Paint.FILTER_BITMAP_FLAG)
     private val line = Paint().apply { color = Color.WHITE }
@@ -76,6 +76,21 @@ class FilterPreview(context: Context) : View(context) {
     }
     private var split = 0.5f
 
+    fun setPicture(bitmap: Bitmap) {
+        picture = bitmap
+        invalidate()
+    }
+
+    /** The middle part of the picture that fits this view without stretching. */
+    private fun crop(): Rect {
+        if (width == 0 || height == 0) return Rect(0, 0, picture.width, picture.height)
+        val w = minOf(picture.width, picture.height * width / height)
+        val h = minOf(picture.height, picture.width * height / width)
+        val x = (picture.width - w) / 2
+        val y = (picture.height - h) / 2
+        return Rect(x, y, x + w, y + h)
+    }
+
     fun show(matrix: FloatArray?) {
         filtered.colorFilter = matrix?.let { ColorMatrixColorFilter(ColorMatrix(it)) }
         invalidate()
@@ -84,10 +99,11 @@ class FilterPreview(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         val edge = width * split
         val whole = Rect(0, 0, width, height)
-        canvas.drawBitmap(picture, null, whole, plain)
+        val part = crop()
+        canvas.drawBitmap(picture, part, whole, plain)
         canvas.save()
         canvas.clipRect(edge, 0f, width.toFloat(), height.toFloat())
-        canvas.drawBitmap(picture, null, whole, filtered)
+        canvas.drawBitmap(picture, part, whole, filtered)
         canvas.restore()
         val density = resources.displayMetrics.density
         canvas.drawRect(edge - density, 0f, edge + density, height.toFloat(), line)

@@ -167,8 +167,51 @@ class Store(context: Context) {
 
     fun removePicks(name: String) = home.edit().remove(name).apply()
 
-    fun filterValue(name: String, default: Int) = settings.getInt("filter_$name", default)
-    fun setFilterValue(name: String, value: Int) = settings.edit().putInt("filter_$name", value).apply()
+    // ---- video filters ----
+
+    /** The filter in use. Settings from version 10 or older are converted on first read. */
+    var look: Look
+        get() {
+            val saved = settings.getString("look", null)
+                ?: return oldLook(
+                    settings.getInt("filter_preset", 0), settings.getInt("filter_brightness", 0),
+                    settings.getInt("filter_contrast", 100), settings.getInt("filter_saturation", 100)
+                )
+            return runCatching { lookFrom(JSONObject(saved)) }.getOrDefault(PRESETS.first())
+        }
+        set(value) = settings.edit().putString("look", value.json().toString()).apply()
+
+    var savedLooks: List<Look>
+        get() = runCatching {
+            val a = JSONArray(settings.getString("saved_looks", "[]"))
+            List(a.length()) { lookFrom(a.getJSONObject(it)) }
+        }.getOrDefault(emptyList())
+        set(value) {
+            val a = JSONArray()
+            value.forEach { a.put(it.json()) }
+            settings.edit().putString("saved_looks", a.toString()).apply()
+        }
+
+    // ---- Home rows ----
+
+    /** Row keys in Home order. Every AI topic is always included. */
+    var rows: List<String>
+        get() {
+            val own = topics.map { topicKey(it.name) }
+            val text = settings.getString("rows", null)
+                ?: return DEFAULT_TOP + own + DEFAULT_GENRES
+            val list = runCatching {
+                val a = JSONArray(text)
+                List(a.length()) { a.getString(it) }
+            }.getOrDefault(DEFAULT_TOP + DEFAULT_GENRES)
+            return (list.filter { it in BUILT_IN_ROWS || it in own } + own.filter { it !in list }).distinct()
+        }
+        set(value) = settings.edit().putString("rows", JSONArray(value).toString()).apply()
+
+    /** Off unless the user turns it on: watched titles go to their AI provider. */
+    var sendHistory: Boolean
+        get() = settings.getBoolean("send_history", false)
+        set(value) = settings.edit().putBoolean("send_history", value).apply()
 
     private val statuses = context.getSharedPreferences("blood_status", Context.MODE_PRIVATE)
     fun status(api: String): String? = statuses.getString(api, null)

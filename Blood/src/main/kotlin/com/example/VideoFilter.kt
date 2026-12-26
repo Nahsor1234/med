@@ -28,6 +28,8 @@ object VideoFilter : Application.ActivityLifecycleCallbacks {
     private var lastError = ""
     private var app: Application? = null
     private var paint: Paint? = null
+    private var sharpness = 0
+    private var store: Store? = null
 
     private class Watch(val layout: ViewTreeObserver.OnGlobalLayoutListener, val draw: ViewTreeObserver.OnPreDrawListener)
 
@@ -68,6 +70,7 @@ object VideoFilter : Application.ActivityLifecycleCallbacks {
     }
 
     fun start(context: Context, store: Store) = onMain {
+        this@VideoFilter.store = store
         app = (context.applicationContext as? Application)?.also { it.registerActivityLifecycleCallbacks(this) }
         update(store)
         ((context as? Activity) ?: current())?.let { watch(it) }
@@ -80,22 +83,21 @@ object VideoFilter : Application.ActivityLifecycleCallbacks {
         app?.unregisterActivityLifecycleCallbacks(this)
         app = null
         paint = null
+        sharpness = 0
+        store = null
         scanAll()
+        watched.keys.forEach { removeFilterButton(it.window.decorView) }
         watched.keys.toList().forEach { unwatch(it) }
     }
 
     /** Call after a setting changes. */
     fun update(store: Store) = onMain {
-        val preset = store.filterValue("preset", 0).coerceIn(0, FILTERS.lastIndex)
-        paint = filterMatrix(
-            preset,
-            store.filterValue("brightness", 0),
-            store.filterValue("contrast", 100),
-            store.filterValue("saturation", 100)
-        )?.let { Paint().apply { colorFilter = ColorMatrixColorFilter(ColorMatrix(it)) } }
+        val look = store.look
+        sharpness = if (canSharpen) look.sharpness else 0
+        paint = filterMatrix(look)?.let { Paint().apply { colorFilter = ColorMatrixColorFilter(ColorMatrix(it)) } }
         reported = ""
         scanAll()
-        BloodLog.add("VIDEO filter set to ${FILTERS[preset]}")
+        BloodLog.add("VIDEO filter set to ${look.name}")
     }
 
     private fun watch(activity: Activity) {
@@ -148,6 +150,7 @@ object VideoFilter : Application.ActivityLifecycleCallbacks {
     }
 
     private fun apply(playerView: ViewGroup) {
+        store?.let { saved -> safely { addFilterButton(playerView, saved) } }
         val surface = call(playerView, "getVideoSurfaceView") as? View ?: return
         // Already tintable: paint it directly
         if (surface is TextureView) {
@@ -186,6 +189,7 @@ object VideoFilter : Application.ActivityLifecycleCallbacks {
         val wanted = paint
         if (painted[view] === wanted) return
         view.setLayerPaint(wanted)
+        sharpen(view, if (wanted == null) 0 else sharpness)
         view.invalidate()
         if (wanted == null) painted.remove(view) else painted[view] = wanted
     }

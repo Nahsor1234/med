@@ -23,14 +23,10 @@ import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.View
 import android.widget.CheckBox
-import android.widget.ImageView
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
-import android.widget.SeekBar
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -42,10 +38,10 @@ import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 
 private const val NAME = "Blood"
-const val VERSION = 10
+const val VERSION = 11
 private const val PREVIOUS = "previous_providers"
 
-private fun toast(context: Context, message: String) =
+internal fun toast(context: Context, message: String) =
     Toast.makeText(context, message, Toast.LENGTH_LONG).show()
 
 private fun allProviderNames(): List<String> =
@@ -92,13 +88,6 @@ private fun filterSummary(store: Store) = listOfNotNull(
     "no torrents".takeIf { store.hideTorrents }
 ).joinToString(" \u00b7 ")
 
-private fun currentMatrix(store: Store, preset: Int = store.filterValue("preset", 0)) = filterMatrix(
-    preset.coerceIn(0, FILTERS.lastIndex),
-    store.filterValue("brightness", 0),
-    store.filterValue("contrast", 100),
-    store.filterValue("saturation", 100)
-)
-
 /** Top box: how the providers are doing and what is switched on. */
 private fun Context.hero(store: Store, names: List<String>, onlyHere: Boolean, open: () -> Unit) = column().apply {
     val on = names.filter { it !in store.disabled }
@@ -131,7 +120,7 @@ private fun Context.hero(store: Store, names: List<String>, onlyHere: Boolean, o
     val unknown = on.size - working - slow - broken
     if (unknown > 0) part("$unknown not tried", GREY)
     addSpaced(label(health, 13f), 4)
-    addSpaced(label("AI ${if (ai) "ready" else "not set up"} \u00b7 ${store.topics.size} home topics", 13f, GREY), 10)
+    addSpaced(label("AI ${if (ai) "ready" else "not set up"} \u00b7 ${store.rows.size} Home rows", 13f, GREY), 10)
     addSpaced(label("Sources: ${filterSummary(store)}", 13f, GREY), 2)
     addSpaced(label(
         if (onlyHere) "\u25cf  Only Blood on the search screen" else "\u25cb  Other search rows also show",
@@ -170,15 +159,14 @@ fun showMenu(context: Context, store: Store) {
             ) { showAi(context, store) { refresh() } }
         ))
         content.group("Home", listOf(
-            context.item(
-                "Home topics",
-                store.topics.joinToString { it.name }.ifEmpty { "Add your own rows, filled by AI" }, GREY, Icon.HOME
-            ) { showTopics(context, store) { refresh() } }
+            context.item("Home rows", "${store.rows.size} rows: add, remove, reorder", GREY, Icon.HOME) {
+                showHomeRows(context, store) { refresh() }
+            }
         ))
         content.group("Playback", listOf(
             context.item("Filters", filterSummary(store), GREY, Icon.FILTERS) { showFilters(context, store) { refresh() } },
             context.item(
-                "Video colour filter", FILTERS[store.filterValue("preset", 0).coerceIn(0, FILTERS.lastIndex)],
+                "Video filter", store.look.name,
                 GREY, Icon.PALETTE
             ) { showFilter(context, store) { refresh() } },
             context.item("Providers at once", "${store.concurrency} while finding sources", GREY, Icon.BOLT) {
@@ -234,106 +222,12 @@ private fun showFilters(context: Context, store: Store, saved: () -> Unit) {
     }))
 }
 
-private fun showTopics(context: Context, store: Store, saved: () -> Unit) {
-    val content = context.column()
-    fun status(topic: Topic): String {
-        val picks = store.picks(topic)
-            ?: return if (HomeTopics.hasFailed(topic)) "Failed, see logs" else "Not loaded yet"
-        val minutes = (System.currentTimeMillis() - picks.time) / 60_000
-        val age = if (minutes < 60) "$minutes min" else "${minutes / 60} h"
-        return "${picks.entries.size} titles, updated $age ago"
-    }
-    fun build() {
-        content.removeAllViews()
-        val topics = store.topics
-        content.addSpaced(context.label(
-            "Each topic is a Home row. The AI picks titles, once a day. New picks show the next time Home loads.",
-            13f, GREY
-        ), 0)
-        if (topics.isNotEmpty()) content.group(null, topics.map { topic ->
-            context.item(topic.name, status(topic)) { editTopic(context, store, topic) { build() } }
-        })
-        content.group(null, listOfNotNull(
-            context.item("Add topic", "For example: Korean revenge thrillers") {
-                if (topics.size >= MAX_TOPICS) toast(context, "At most $MAX_TOPICS topics")
-                else editTopic(context, store, null) { build() }
-            },
-            if (topics.isEmpty()) null else context.item("Refresh now", "Asks the AI again and reloads Home") {
-                if (!HomeTopics.ready(store)) toast(context, "Set up AI search first")
-                else {
-                    toast(context, "Asking the AI...")
-                    var left = topics.size
-                    var good = 0
-                    topics.forEach { topic ->
-                        HomeTopics.refresh(store, topic, true) { ok ->
-                            Handler(Looper.getMainLooper()).post {
-                                if (ok) good++
-                                if (--left == 0) {
-                                    toast(context, "$good of ${topics.size} topics updated")
-                                    build()
-                                    reloadHome()
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        ))
-    }
-    build()
-    screen(context, "Home topics", content, listOf(Action("Done", true) {
-        it.dismiss()
-        saved()
-    }))
-}
-
-private const val MAX_TOPICS = 8
-private val ROW_NAMES = listOf(
-    "Trending Movies", "Trending Series", "Airing Anime", "Guaranteed Laughs", "Action", "Romance", "Horror"
-)
-
-private fun reloadHome() {
+internal fun reloadHome() {
     try {
         MainActivity.reloadHomeEvent.invoke(true)
     } catch (e: Throwable) {
         BloodLog.add("Cannot reload Home: ${e.javaClass.simpleName}")
     }
-}
-
-private fun editTopic(context: Context, store: Store, old: Topic?, saved: () -> Unit) {
-    val content = context.column()
-    content.section("Name of the row")
-    val name = context.input(old?.name.orEmpty(), "Korean revenge thrillers")
-    content.addSpaced(name)
-    content.section("Your instructions for the AI (optional)")
-    val prompt = context.input(old?.prompt.orEmpty(), "e.g. only after 2015, high rating, with Hindi dub", lines = 4)
-    content.addSpaced(prompt)
-    val actions = mutableListOf(Action("Cancel") { it.dismiss() })
-    if (old != null) actions.add(Action("Remove") {
-        store.topics = store.topics.filter { it.name != old.name }
-        store.removePicks(old.name)
-        it.dismiss()
-        saved()
-    })
-    actions.add(Action("Save", true) { dialog ->
-        val topic = Topic(name.text.toString().trim(), prompt.text.toString().trim())
-        val others = store.topics.map { it.name }.filter { it != old?.name }
-        when {
-            topic.name.isEmpty() -> toast(context, "Give the topic a name")
-            (others + ROW_NAMES).any { it.equals(topic.name, ignoreCase = true) } ->
-                toast(context, "That name is already used")
-            else -> {
-                store.topics = if (old == null) store.topics + topic
-                else store.topics.map { if (it.name == old.name) topic else it }
-                if (old != null && old.name != topic.name) store.removePicks(old.name)
-                // Changed or never loaded: ask now, even if it failed a moment ago
-                HomeTopics.refresh(store, topic, store.picks(topic) == null)
-                dialog.dismiss()
-                saved()
-            }
-        }
-    })
-    screen(context, if (old == null) "Add topic" else "Edit topic", content, actions)
 }
 
 private fun showConcurrency(context: Context, store: Store, saved: () -> Unit) {
@@ -474,100 +368,6 @@ private fun showAi(context: Context, store: Store, saved: () -> Unit) {
     ))
 }
 
-private fun showFilter(context: Context, store: Store, saved: () -> Unit) {
-    val content = context.column()
-    val preview = FilterPreview(context)
-    val picture = samplePicture()
-    val thumbnails = ArrayList<Pair<Int, ImageView>>()
-    fun draw() {
-        preview.show(currentMatrix(store))
-        thumbnails.forEach { (index, view) ->
-            view.colorFilter = currentMatrix(store, index)?.let { ColorMatrixColorFilter(ColorMatrix(it)) }
-        }
-    }
-    fun set(name: String, value: Int) {
-        store.setFilterValue(name, value)
-        VideoFilter.update(store)
-        draw()
-    }
-    fun build() {
-        content.removeAllViews()
-        thumbnails.clear()
-        val preset = store.filterValue("preset", 0)
-        FILTERS.withIndex().chunked(3).forEach { row ->
-            val line = LinearLayout(context)
-            row.forEach { (index, name) ->
-                val image = ImageView(context).apply {
-                    setImageBitmap(picture)
-                    scaleType = ImageView.ScaleType.CENTER_CROP
-                }
-                thumbnails.add(index to image)
-                val tile = context.column().apply {
-                    background = context.rounded(if (index == preset) ACCENT else CARD)
-                    setPadding(context.dp(4), context.dp(4), context.dp(4), context.dp(6))
-                    addView(image, LinearLayout.LayoutParams(-1, context.dp(56)))
-                    addView(context.label(name, 11.5f, bold = index == preset).apply { gravity = Gravity.CENTER })
-                    isClickable = true
-                    isFocusable = true
-                    setOnClickListener {
-                        set("preset", index)
-                        build()
-                    }
-                }
-                line.addView(tile, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = context.dp(6) })
-            }
-            content.addSpaced(line, 6)
-        }
-        draw()
-        if (preset == 0) {
-            content.addSpaced(context.label("Pick a filter to adjust it.", 13f, GREY), 14)
-            return
-        }
-        listOf(
-            listOf("Brightness", "brightness", -50, 50, 0),
-            listOf("Contrast", "contrast", 50, 150, 100),
-            listOf("Colour strength", "saturation", 0, 200, 100)
-        ).forEach { spec ->
-            val title = spec[0] as String
-            val name = spec[1] as String
-            val low = spec[2] as Int
-            val value = store.filterValue(name, spec[4] as Int)
-            val text = context.label("$title: $value", 14f, bold = true)
-            content.addSpaced(text, 16)
-            content.addSpaced(SeekBar(context).apply {
-                max = (spec[3] as Int) - low
-                progress = value - low
-                progressTintList = ColorStateList.valueOf(ACCENT)
-                thumbTintList = ColorStateList.valueOf(ACCENT)
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
-                        if (!fromUser) return
-                        text.text = "$title: ${progress + low}"
-                        set(name, progress + low)
-                    }
-                    override fun onStartTrackingTouch(bar: SeekBar) {}
-                    override fun onStopTrackingTouch(bar: SeekBar) {}
-                })
-            })
-        }
-        content.group(null, listOf(context.item("Reset sliders", "Back to the preset's defaults") {
-            set("brightness", 0)
-            set("contrast", 100)
-            set("saturation", 100)
-            build()
-        }))
-    }
-    build()
-    val top = context.column().apply {
-        addView(preview, LinearLayout.LayoutParams(-1, context.dp(170)))
-        addView(context.label("Sample picture. Drag the line to compare.", 12f, GREY))
-    }
-    screen(context, "Video colour filter", content, listOf(Action("Done", true) {
-        it.dismiss()
-        saved()
-    }), top)
-}
-
 private fun showProviders(context: Context, store: Store, saved: () -> Unit) {
     val content = context.column()
     val boxes = allProviderNames().map { name ->
@@ -639,7 +439,7 @@ private fun diagnostics(context: Context, store: Store): String {
         |Blood $VERSION | CloudStream $app | Android ${Build.VERSION.RELEASE} (${Build.VERSION.SDK_INT}) | ${Build.MANUFACTURER} ${Build.MODEL}
         |Sources: ${filterSummary(store)} | per provider: ${store.perProvider} | at once: ${store.concurrency} | wait: ${store.waitSeconds} s
         |AI: ${store.aiProvider}, model '${store.aiValue("model")}', key ${if (store.aiValue("key").isBlank()) "not set" else "set"}
-        |Filter: ${FILTERS[store.filterValue("preset", 0).coerceIn(0, FILTERS.lastIndex)]}, brightness ${store.filterValue("brightness", 0)}, contrast ${store.filterValue("contrast", 100)}, colour ${store.filterValue("saturation", 100)}
+        |Filter: ${store.look}
         |Detailed logging: ${BloodLog.verbose} | app memory used: ${Runtime.getRuntime().let { (it.totalMemory() - it.freeMemory()) / 1_048_576 }} of ${Runtime.getRuntime().maxMemory() / 1_048_576} MB
         |Selected search providers: ${selectedProviders()?.joinToString() ?: "unknown"}
         |Providers:
