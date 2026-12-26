@@ -72,7 +72,13 @@ object Ai {
 
     /** Adds the chosen thinking level to a request. "Default" adds nothing. */
     private fun addThinking(provider: String, model: String, level: String, body: JSONObject) {
-        if (level == "Default") return
+        if (level == "Default") {
+            // Nemotron can spend a small default limit on thinking and never reach the answer
+            if (provider !in listOf("Gemini", "Claude") && "nemotron" in model.lowercase(Locale.ROOT)) {
+                body.put("max_tokens", 8192)
+            }
+            return
+        }
         val off = level == "Off"
         val effort = level.lowercase(Locale.ROOT)
         val budget = when (level) { "Low" -> 1024; "Medium" -> 4096; "High" -> 16384; else -> 0 }
@@ -131,13 +137,24 @@ object Ai {
         }
     }
 
+    /** Why the model stopped, for the log. */
+    private fun stopIn(o: JSONObject): String? {
+        val choice = o.optJSONArray("choices").objects().firstOrNull()
+            ?: o.optJSONArray("candidates").objects().firstOrNull()
+        return listOfNotNull(
+            choice?.opt("finish_reason"), choice?.opt("finishReason"),
+            o.optJSONObject("delta")?.opt("stop_reason"), o.opt("stop_reason")
+        ).firstOrNull { it != JSONObject.NULL }?.toString()
+    }
+
     /** Sends the request and passes on each piece of the reply as it arrives. */
     private suspend fun stream(
         store: Store,
         path: String,
         body: JSONObject,
         onThought: (String) -> Unit,
-        onText: (String) -> Unit
+        onText: (String) -> Unit,
+        onStop: (String) -> Unit
     ): String =
         withContext(Dispatchers.IO) {
             val connection = open(store, path, body)
@@ -146,6 +163,7 @@ object Ai {
                 val start = System.currentTimeMillis()
                 fun take(json: String) {
                     val message = JSONObject(json)
+                    stopIn(message)?.let(onStop)
                     val piece = textIn(store.aiProvider, message)
                     val thought = thoughtIn(store.aiProvider, message)
                     if (thought.isNotEmpty()) onThought(thought)
@@ -239,29 +257,46 @@ object Ai {
         // Entries are created when the first text of each kind arrives
         var thoughts: BloodLog.Live? = null
         var answer: BloodLog.Live? = null
-        suspend fun send(content: JSONObject) = stream(store, path, content, {
-            (thoughts ?: BloodLog.live("AI THINKING\n").also { live -> thoughts = live }).append(it)
-            onThought(it)
-        }) {
+        var stopped = "not given"
+        suspend fun send(content: JSONObject) = stream(store, path, content, onText = {
             (answer ?: BloodLog.live("AI REPLY\n").also { live -> answer = live }).append(it)
             onText(it)
-        }
+        }, onStop = { stopped = it }, onThought = {
+            (thoughts ?: BloodLog.live("AI THINKING\n").also { live -> thoughts = live }).append(it)
+            onThought(it)
+        })
         val reply = try {
-            try {
+            var text = try {
                 send(body)
             } catch (e: IllegalStateException) {
                 val refused = e.message?.let { it.startsWith("HTTP 400") || it.startsWith("HTTP 422") } == true
-                if (!refused || level == "Default") throw e
-                BloodLog.add("AI skipped thinking $level: the model refused it, trying without. ${e.message?.take(300)}")
+                if (!refused || body.toString() == plain) throw e
+                BloodLog.add("AI skipped extra settings: the model refused them. ${e.message?.take(300)}")
                 send(JSONObject(plain))
             }
+            if (parseIdeas(text).isEmpty()) {
+                BloodLog.add("AI no titles (stop: $stopped, ${text.length} characters), trying once more")
+                val again = JSONObject(plain)
+                // For Nemotron the retry also turns thinking off, so the answer fits
+                if (store.aiProvider !in listOf("Gemini", "Claude") && "nemotron" in model.lowercase(Locale.ROOT)) {
+                    again.put("chat_template_kwargs", JSONObject().put("enable_thinking", false))
+                        .put("max_tokens", 4096)
+                }
+                answer?.done()
+                answer = null
+                text = send(again)
+            }
+            text
         } finally {
             thoughts?.done()
             answer?.done()
         }
         BloodLog.add("AI finished: ${reply.length} characters in ${System.currentTimeMillis() - started} ms")
         return parseIdeas(reply).also {
-            check(it.isNotEmpty()) { "No titles in the reply, try another model or wording" }
+            check(it.isNotEmpty()) {
+                "No titles in the reply (stop: $stopped, ${reply.length} characters): " +
+                    reply.take(200).ifBlank { "empty reply" }
+            }
         }
     }
 }

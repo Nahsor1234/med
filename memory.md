@@ -115,7 +115,8 @@ Other: `Blood/build.gradle.kts` (version, description), `build.gradle.kts` + `se
 | Task | AI | Files | Status |
 |---|---|---|---|
 | v10 (owner approved) | Claude (Sonnet 5.6) | `Blood/` | Merged and published (PR #3), CI passed. Not tested on a phone |
-| v11 (owner approved, rows from Cinemeta/Kitsu): new filters, custom and saved filters, Ask AI prompt + paste, player Filter button, better preview, manageable Home rows, optional watch history | Claude (Sonnet 5.6) | `Blood/` | PR #4 open, CI passed. Not merged, not tested on a phone |
+| v11 (owner approved, rows from Cinemeta/Kitsu): new filters, custom and saved filters, Ask AI prompt + paste, player Filter button, better preview, manageable Home rows, optional watch history | Claude (Sonnet 5.6) | `Blood/` | Merged (PR #4). Owner runs v11; filter button seen |
+| v12: fix AI "No titles in the reply" (owner log, Nemotron on Custom) | Claude (Sonnet 5.6) | `Ai.kt` | PR #5 open, CI passed. Not merged; cause not confirmed, no real AI call tested |
 | Phone test of v10 | owner | none | Owner reported the colour filter works |
 
 Facts from CloudStream v4.9.1 source:
@@ -135,3 +136,4 @@ Facts from CloudStream v4.9.1 source:
 | 2026-12-26 | Claude (Sonnet 5.6) | 9 | this commit | Added memory.md (no code change) |
 | 2026-12-26 | Claude (Sonnet 5.6) | 10 | this commit | Video filter fix, grey grouped UI, filters, AI Home topics, per-use thinking, pin, old name removed |
 | 2026-12-26 | Claude (Sonnet 5.6) | 11 | PR #4 | Filters, saved filters, Ask AI, player button, preview, Home rows, watch history option |
+| 2026-12-26 | Claude (Sonnet 5.6) | 12 | PR #5 | AI replies without titles: retry once, log stop reason, larger Nemotron limit |
