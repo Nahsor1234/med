@@ -129,7 +129,7 @@ class Store(context: Context) {
     var topics: List<Topic>
         get() = runCatching {
             val a = JSONArray(settings.getString("topics", "[]"))
-            List(a.length()) { a.getJSONObject(it).let { o -> Topic(o.getString("n"), o.optString("p")) } }
+            a.objects().map { Topic(it.getString("n"), it.optString("p")) }
         }.getOrDefault(emptyList())
         set(value) {
             val a = JSONArray()
@@ -144,8 +144,7 @@ class Store(context: Context) {
         val o = JSONObject(home.getString(topic.name, null)!!)
         require(o.getString("p") == topic.prompt)
         val a = o.getJSONArray("e")
-        Picks(o.getLong("t"), List(a.length()) {
-            val e = a.getJSONObject(it)
+        Picks(o.getLong("t"), a.objects().map { e ->
             val name = e.getString("n")
             Entry(
                 e.getString("s"), e.getString("k"), e.getString("i"), name, listOf(name),
@@ -184,7 +183,7 @@ class Store(context: Context) {
     var savedLooks: List<Look>
         get() = runCatching {
             val a = JSONArray(settings.getString("saved_looks", "[]"))
-            List(a.length()) { lookFrom(a.getJSONObject(it)) }
+            a.objects().map { lookFrom(it) }
         }.getOrDefault(emptyList())
         set(value) {
             val a = JSONArray()
@@ -218,35 +217,40 @@ class Store(context: Context) {
     fun setStatus(api: String, value: String) = statuses.edit().putString(api, value).apply()
 
     @Synchronized
-    fun title(key: String): Title? {
-        val json = titles.getString(key, null) ?: return null
+    fun title(key: String): Title? = titles.getString(key, null)?.let { readTitle(it) }
+
+    private fun readTitle(json: String): Title {
         val o = JSONObject(json)
-        val list = o.getJSONArray("s")
         return Title(
             o.getString("n"),
             if (o.has("y")) o.getInt("y") else null,
             o.optBoolean("m"),
-            List(list.length()) {
-                val s = list.getJSONObject(it)
-                Source(s.getString("a"), s.getString("u"), s.getString("n"))
-            }
+            o.getJSONArray("s").objects().map { Source(it.getString("a"), it.getString("u"), it.getString("n")) }
         )
     }
 
+    /** Saves the cards of one search in a single write. */
     @Synchronized
-    fun save(key: String, title: Title) {
-        // Keep earlier sources, in case a provider was slow this time
-        val previous = title(key)
-        val old = previous?.sources ?: emptyList()
-        val sources = (title.sources + old).distinctBy { it.api to it.url }.take(40)
-        val list = JSONArray()
-        sources.forEach { list.put(JSONObject().put("a", it.api).put("u", it.url).put("n", it.name)) }
-        val o = JSONObject().put("n", title.name).put("m", if (title.sources.size < old.size) previous!!.movie else title.movie).put("s", list).put("t", System.currentTimeMillis())
-        title.year?.let { o.put("y", it) }
+    fun saveAll(found: List<Pair<String, Title>>) {
+        if (found.isEmpty()) return
+        val changed = HashMap<String, String>()
+        for ((key, title) in found) {
+            // Keep earlier sources, in case a provider was slow this time
+            val previous = (changed[key] ?: titles.getString(key, null))?.let { readTitle(it) }
+            val old = previous?.sources ?: emptyList()
+            val sources = (title.sources + old).distinctBy { it.api to it.url }.take(40)
+            val list = JSONArray()
+            sources.forEach { list.put(JSONObject().put("a", it.api).put("u", it.url).put("n", it.name)) }
+            val o = JSONObject().put("n", title.name).put("m", if (title.sources.size < old.size) previous!!.movie else title.movie).put("s", list).put("t", System.currentTimeMillis())
+            title.year?.let { o.put("y", it) }
+            changed[key] = o.toString()
+        }
 
-        val edit = titles.edit().putString(key, o.toString())
+        val edit = titles.edit()
+        changed.forEach { (key, value) -> edit.putString(key, value) }
         // Keep the 1000 most recently found titles
-        val all = titles.all
+        val all = HashMap<String, Any?>(titles.all)
+        all.putAll(changed)
         if (all.size > 1200) {
             all.entries.sortedBy { JSONObject(it.value as String).optLong("t") }
                 .take(all.size - 1000)

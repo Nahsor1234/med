@@ -11,16 +11,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
-class Entry(
-    val source: String,
-    val type: String,
-    val id: String,
-    val name: String,
-    val names: List<String>,
-    val year: Int?,
-    val poster: String?
-)
-
 class EpisodeInfo(val season: Int, val episode: Int, val name: String?, val poster: String?, val plot: String?)
 
 class Details(
@@ -76,7 +66,7 @@ object Database {
 
     private suspend fun entries(source: String, type: String, url: String): List<Entry> {
         val metas = json(url)?.optJSONArray("metas") ?: return emptyList()
-        return List(metas.length()) { metas.getJSONObject(it) }.mapNotNull { m ->
+        return metas.objects().mapNotNull { m ->
             val name = m.text("name") ?: return@mapNotNull null
             Entry(
                 source, m.text("type") ?: type, m.text("id") ?: return@mapNotNull null, name,
@@ -88,26 +78,14 @@ object Database {
 
     /** Titles that contain the query as whole words, one per title and kind. */
     suspend fun search(query: String): List<Entry> = coroutineScope {
-        val wanted = " ${normalize(query)} "
         val all = listOf(
             async { catalog("cinemeta", "series", "series/top", query) },
             async { catalog("cinemeta", "movie", "movie/top", query) },
             async { catalog("kitsu", "series", "anime/kitsu-anime-airing", query) }
         ).awaitAll().flatten()
-        val matching = all.filter { e -> e.names.any { " ${normalize(it)} ".contains(wanted) } }
-
-        val kept = ArrayList<Entry>()
-        for (entry in matching) {
-            // Cinemeta comes first, so it wins over the same title from Kitsu
-            val double = kept.any { old ->
-                old.type == entry.type &&
-                    old.names.any { a -> entry.names.any { normalize(a) == normalize(it) } } &&
-                    (old.year == null || entry.year == null || kotlin.math.abs(old.year - entry.year) <= 1)
-            }
-            if (!double) kept.add(entry)
-        }
-        BloodLog.add("Database: ${all.size} results, ${matching.size} match, ${kept.size} titles")
-        kept.sortedBy { if (" ${normalize(it.name)} " == wanted) 0 else 1 }
+        val (matching, titles) = pickTitles(all, query)
+        BloodLog.add("Database: ${all.size} results, $matching match, ${titles.size} titles")
+        titles
     }
 
     /** The database entry for a title the AI suggested, or null. */
@@ -143,8 +121,8 @@ object Database {
         }
 
         val videos = m.optJSONArray("videos")
-        val episodes = if (videos == null) emptyList() else
-            List(videos.length()) { videos.getJSONObject(it) }.mapNotNull { v ->
+        val episodes =
+            videos.objects().mapNotNull { v ->
                 val season = v.optInt("season", 1)
                 val episode = v.optInt("episode", v.optInt("number", 0))
                 if (season < 1 || episode < 1) null else EpisodeInfo(

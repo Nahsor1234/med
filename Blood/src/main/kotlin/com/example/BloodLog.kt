@@ -14,7 +14,18 @@ private const val MAX_CHARS = 4_000_000 // all entries together, to limit memory
 private const val MAX_FILE = 8_000_000L
 
 /** One entry. The text can still grow while an AI reply is arriving. */
-class LogLine(val time: String, var message: String) {
+class LogLine(val time: String, start: String) {
+    private val text = StringBuilder(start)
+    private var copy: String? = start
+
+    val message: String get() = copy ?: text.toString().also { copy = it }
+    val length get() = text.length
+
+    fun append(piece: String, secrets: Collection<String>, max: Int) {
+        appendHidden(text, piece, secrets, max)
+        copy = null
+    }
+
     override fun toString() = "$time  $message"
 }
 
@@ -71,7 +82,7 @@ object BloodLog {
         val time = SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT).format(Date())
         val line = LogLine(time, clean(message))
         lines.addLast(line)
-        chars += line.message.length
+        chars += line.length
         trim()
         changes++
         return line
@@ -79,7 +90,7 @@ object BloodLog {
 
     private fun trim() {
         while (lines.size > MAX_ENTRIES || (chars > MAX_CHARS && lines.size > 1)) {
-            chars -= lines.removeFirst().message.length
+            chars -= lines.removeFirst().length
         }
     }
 
@@ -111,11 +122,11 @@ object BloodLog {
     /** An entry that grows piece by piece. Call [done] at the end. */
     class Live internal constructor(private val line: LogLine) {
         fun append(text: String) = synchronized(BloodLog) {
-            if (line.message.length < MAX_LENGTH) {
-                val before = line.message.length
-                line.message = clean(line.message + text)
-                // An entry already dropped or cleared is no longer counted
-                if (lines.any { it === line }) chars += line.message.length - before
+            if (line.length < MAX_LENGTH) {
+                val before = line.length
+                line.append(text, secrets, MAX_LENGTH)
+                // An entry already dropped or cleared is no longer counted. It is usually near the end
+                if (lines.lastIndexOf(line) >= 0) chars += line.length - before
                 trim()
             }
             changes++

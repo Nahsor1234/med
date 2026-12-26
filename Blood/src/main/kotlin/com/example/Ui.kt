@@ -1,12 +1,12 @@
 package com.example
 
-import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import java.util.Locale
 import java.util.Date
 import java.text.SimpleDateFormat
+import kotlin.concurrent.thread
 import android.text.TextWatcher
 import android.text.Editable
 import android.provider.MediaStore
@@ -15,7 +15,6 @@ import android.os.Handler
 import android.os.Build
 import android.content.ContentValues
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.graphics.Typeface
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -29,8 +28,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
 import android.widget.Toast
 import android.widget.ProgressBar
 import com.lagradost.cloudstream3.MainActivity
@@ -38,7 +35,7 @@ import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 
 private const val NAME = "Blood"
-const val VERSION = 17
+const val VERSION = 18
 private const val PREVIOUS = "previous_providers"
 
 internal fun toast(context: Context, message: String) =
@@ -446,9 +443,9 @@ private fun diagnostics(context: Context, store: Store): String {
     """.trimMargin() + "\n" + providers
 }
 
-private fun fullReport(context: Context, store: Store): String {
+private fun fullReport(header: String): String {
     val previous = BloodLog.previous()
-    return diagnostics(context, store) +
+    return header +
         (if (previous.isBlank()) "" else "\n\n===== PREVIOUS APP RUN =====\n$previous") +
         "\n\n===== THIS RUN =====\n" + BloodLog.text()
 }
@@ -459,21 +456,28 @@ private fun saveLog(context: Context, store: Store) {
         toast(context, "Saving needs Android 10 or newer, use Copy")
         return
     }
-    try {
-        val time = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date())
-        val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, "blood-log-$time.txt")
-            put(MediaStore.Downloads.MIME_TYPE, "text/plain")
+    // Settings and app internals are read here; the large log is read and written in the background
+    val header = diagnostics(context, store)
+    val app = context.applicationContext
+    val main = Handler(Looper.getMainLooper())
+    thread(name = "blood-save-log") {
+        val message = try {
+            val time = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date())
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, "blood-log-$time.txt")
+                put(MediaStore.Downloads.MIME_TYPE, "text/plain")
+            }
+            val resolver = app.contentResolver
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: error("No file created")
+            resolver.openOutputStream(uri)?.use { it.write(fullReport(header).toByteArray()) }
+                ?: error("File not writable")
+            "Saved in Downloads: blood-log-$time.txt"
+        } catch (e: Throwable) {
+            BloodLog.error("Saving the log", e)
+            "Could not save, use Copy"
         }
-        val resolver = context.contentResolver
-        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-            ?: error("No file created")
-        resolver.openOutputStream(uri)?.use { it.write(fullReport(context, store).toByteArray()) }
-            ?: error("File not writable")
-        toast(context, "Saved in Downloads: blood-log-$time.txt")
-    } catch (e: Throwable) {
-        BloodLog.error("Saving the log", e)
-        toast(context, "Could not save, use Copy")
+        main.post { toast(app, message) }
     }
 }
 

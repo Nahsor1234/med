@@ -13,6 +13,9 @@ const val SAME_SOURCE = "Blood: same source"
 data class SourceId(val provider: String, val source: String, val name: String, val quality: Int, val languages: Set<String>)
 
 object SameSource {
+    private val fileSize = Regex("\\d+(\\.\\d+)?\\s*(gb|mb)\\b")
+    private val notLetters = Regex("[^\\p{L}]+")
+
     private class Seen(val show: String, val id: SourceId)
 
     // Kept only while the app runs
@@ -23,7 +26,7 @@ object SameSource {
 
     fun id(provider: String, link: ExtractorLink, languages: Set<String>) = SourceId(
         provider, link.source,
-        link.name.lowercase().replace(Regex("\\d+(\\.\\d+)?\\s*(gb|mb)\\b"), "").replace(Regex("[^\\p{L}]+"), " ").trim(),
+        link.name.lowercase().replace(fileSize, "").replace(notLetters, " ").trim(),
         link.quality, languages
     )
 

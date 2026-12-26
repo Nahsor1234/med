@@ -3,7 +3,6 @@ package com.example
 import android.content.Context
 import com.lagradost.cloudstream3.AnimeLoadResponse
 import com.lagradost.cloudstream3.APIHolder
-import com.lagradost.cloudstream3.DubStatus
 import com.lagradost.cloudstream3.Episode
 import com.lagradost.cloudstream3.ErrorLoadingException
 import com.lagradost.cloudstream3.LiveStreamLoadResponse
@@ -288,16 +287,18 @@ class BloodProvider(private val store: Store) : MainAPI() {
     private fun cardsOf(found: List<Found>): List<SearchResponse> {
         // Live, torrent and similar results are not merged
         val (mergeable, rest) = found.partition { it.result.type in MERGED_TYPES }
+        val pages = ArrayList<Pair<String, Title>>()
         val cards = mergeable
             .groupBy { normalize(it.clean.title) }
             .flatMap { (title, group) ->
                 // Different years are different titles (remakes)
                 val years = group.mapNotNull { it.year }.distinct()
-                if (years.size < 2) listOf(card(title, group, years.firstOrNull()))
+                if (years.size < 2) listOf(card(title, group, years.firstOrNull(), pages))
                 else group.groupBy { it.year }.map { (year, same) ->
-                    card("$title ${year ?: ""}".trim(), same, year)
+                    card("$title ${year ?: ""}".trim(), same, year, pages)
                 }
             }
+        store.saveAll(pages)
         return cards + rest.map { it.result }
     }
 
@@ -330,14 +331,16 @@ class BloodProvider(private val store: Store) : MainAPI() {
         else -> null
     }
 
-    private fun card(key: String, group: List<Found>, year: Int?): SearchResponse {
+    private fun card(
+        key: String, group: List<Found>, year: Int?, pages: MutableList<Pair<String, Title>>
+    ): SearchResponse {
         // Stable per title, so watch progress stays with the card
         val url = "$mainUrl/title/${key.replace(' ', '-')}"
         val title = group.map { it.clean.title }.minByOrNull { it.length }!!
         val poster = group.firstOrNull { !it.result.posterUrl.isNullOrBlank() }?.result
         // Providers often mislabel the type, so the majority decides
         val movie = group.count { it.result.type in MOVIE_TYPES } * 2 > group.size
-        store.save(url, Title(title, year, movie, group.map { Source(it.api, it.result.url, it.result.name) }))
+        pages.add(url to Title(title, year, movie, group.map { Source(it.api, it.result.url, it.result.name) }))
 
         return if (movie) newMovieSearchResponse(title, url, TvType.Movie) {
             posterUrl = poster?.posterUrl
@@ -422,14 +425,7 @@ class BloodProvider(private val store: Store) : MainAPI() {
 
     private suspend fun show(url: String, title: String, year: Int?, pages: List<Loaded>): LoadResponse {
         val lists = pages.map { page ->
-            val groups: List<Pair<String, List<Episode>>> = when (val r = page.response) {
-                is TvSeriesLoadResponse -> listOf("" to r.episodes)
-                is AnimeLoadResponse -> r.episodes.map { (status, list) ->
-                    (if (status == DubStatus.Dubbed) "dub" else "") to list
-                }
-                else -> emptyList()
-            }
-            groups.flatMap { (dub, list) ->
+            episodeGroups(page.response).flatMap { (dub, list) ->
                 val counts = HashMap<Int, Int>()
                 list.map { episode ->
                     val season = episode.season ?: 1
@@ -512,7 +508,7 @@ class BloodProvider(private val store: Store) : MainAPI() {
                 } else {
                     // Cards made from provider results already hold the pages
                     val apis = active.associateBy { it.name }
-                    val entries = JSONArray(data).let { a -> List(a.length()) { a.getJSONObject(it) } }
+                    val entries = JSONArray(data).objects()
                     entries.mapNotNull { entry ->
                         val api = apis[entry.getString("a")] ?: return@mapNotNull null
                         launch {

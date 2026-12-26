@@ -31,3 +31,19 @@ fun matchesLog(message: String, filter: String, text: String): Boolean {
 fun newest(text: String, limit: Int): String =
     if (text.length <= limit) text
     else "(older lines left out, use Save file for all)\n" + text.takeLast(limit).substringAfter('\n')
+
+/**
+ * Adds [piece] to a growing entry and hides [secrets], looking only at the new end.
+ * The look-back is long enough to catch a secret split between two pieces.
+ */
+fun appendHidden(text: StringBuilder, piece: String, secrets: Collection<String>, max: Int) {
+    if (text.length >= max) return
+    val from = maxOf(0, text.length - (secrets.maxOfOrNull { it.length } ?: 0))
+    text.append(piece)
+    if (secrets.isNotEmpty()) {
+        var end = text.substring(from)
+        secrets.forEach { end = end.replace(it, "***") }
+        text.replace(from, text.length, end)
+    }
+    if (text.length > max) text.setLength(max)
+}

@@ -4,13 +4,16 @@ package com.example
 import java.text.Normalizer
 import java.util.Locale
 
+private val fraction = Regex("(?<=\\d)[/\u2044](?=\\d)")
+private val wordOrNumber = Regex("[\\p{L}\\p{M}]+|\\p{N}+")
+
 /** "Ranma ½", "Ranma½" and "Ranma 1/2" all become "ranma 12" */
 fun normalize(title: String): String {
     val flat = Normalizer.normalize(title, Normalizer.Form.NFKC)
         .replace('×', 'x') // "D×D" is typed as "DxD"
         .lowercase(Locale.ROOT)
-        .replace(Regex("(?<=\\d)[/\u2044](?=\\d)"), "")
-    return Regex("[\\p{L}\\p{M}]+|\\p{N}+")
+        .replace(fraction, "")
+    return wordOrNumber
         .findAll(flat)
         .joinToString(" ") { it.value }
 }
@@ -31,17 +34,24 @@ private val releaseStart = Regex(
         "\\b(hindi|english|tamil|telugu)[ \\-]?(dubbed|dub)\\b|\\banime series\\b)"
 )
 
+private val downloadPrefix = Regex("(?i)^\\s*download\\s+")
+private val bracket = Regex("[\\[({]([^\\])}]*)[\\])}]")
+private val leadingYear = Regex("^(19|20)\\d\\d\\b")
+private val seasonOneInside = Regex("(?i)(season\\s*0?1|s01)")
+private val trailingLanguage = Regex("(?i)(\\s+(hindi|english|tamil|telugu))+[\\s\\-|:(]*$")
+private val spaces = Regex("\\s+")
+
 /** Removes release tags so the same title from different providers matches. */
 fun cleanTitle(raw: String): CleanTitle {
     var year: Int? = null
-    var t = raw.replace(Regex("(?i)^\\s*download\\s+"), "")
-    t = Regex("[\\[({]([^\\])}]*)[\\])}]").replace(t) { match ->
+    var t = raw.replace(downloadPrefix, "")
+    t = bracket.replace(t) { match ->
         val inside = match.groupValues[1].trim()
-        val found = Regex("^(19|20)\\d\\d\\b").find(inside)?.value?.toInt()
+        val found = leadingYear.find(inside)?.value?.toInt()
         when {
             found != null -> { year = found; " " }
             tagWord.containsMatchIn(inside) -> " "
-            inside.matches(Regex("(?i)(season\\s*0?1|s01)")) -> " "
+            inside.matches(seasonOneInside) -> " "
             else -> match.value
         }
     }
@@ -49,7 +59,7 @@ fun cleanTitle(raw: String): CleanTitle {
         val before = t.substring(0, it.range.first)
         // Keep the whole name if nothing would be left
         if (before.any { c -> c.isLetterOrDigit() }) {
-            t = before.replace(Regex("(?i)(\\s+(hindi|english|tamil|telugu))+[\\s\\-|:(]*$"), "")
+            t = before.replace(trailingLanguage, "")
                 .trimEnd(' ', '-', '|', ':', '(', '•', '+', ',')
         }
     }
@@ -58,7 +68,7 @@ fun cleanTitle(raw: String): CleanTitle {
     trailingTags.find(t)?.let {
         if (strongWord.containsMatchIn(it.value)) t = t.substring(0, it.range.first)
     }
-    t = t.replace(seasonOne, "").replace(Regex("\\s+"), " ").trim()
+    t = t.replace(seasonOne, "").replace(spaces, " ").trim()
     return CleanTitle(t.ifBlank { raw.trim() }, year)
 }
 
@@ -70,11 +80,14 @@ val LANGUAGES = linkedMapOf(
     "Japanese" to "japanese|jpn|jap"
 )
 
+private val subtitleNote = Regex("(?i)\\b(hin|hindi|eng|english)[ ._\\-]*sub(s|bed|title|titles)?\\b")
+private val languagePatterns = LANGUAGES.mapValues { Regex("(?i)(?<![a-z])(${it.value})(?![a-z])") }
+
 private fun audioLanguages(text: String): Set<String> {
     // "English subtitles" says nothing about the audio
-    val audio = text.replace(Regex("(?i)\\b(hin|hindi|eng|english)[ ._\\-]*sub(s|bed|title|titles)?\\b"), " ")
+    val audio = text.replace(subtitleNote, " ")
         .replace('_', ' ')
-    return LANGUAGES.filterValues { Regex("(?i)(?<![a-z])($it)(?![a-z])").containsMatchIn(audio) }.keys
+    return languagePatterns.filterValues { it.containsMatchIn(audio) }.keys
 }
 
 /** The link's own label wins; otherwise the title the provider listed. */
@@ -142,6 +155,8 @@ fun matchSeason(providerTitle: String, names: List<String>, season: Int): Int? {
     return if (got in wanted) season else null
 }
 
+private val seasonNumber = Regex("^(?:season (\\d)|(\\d) ?(?:nd|rd|th) season)$")
+
 private val ORDINALS = listOf("second", "third", "fourth", "fifth", "sixth", "seventh", "eighth")
 
 /**
@@ -154,7 +169,7 @@ fun seasonAliases(baseNames: List<String>, entries: List<List<String>>): Map<Int
     for (names in entries) {
         for (name in names.map { normalize(it) }) {
             val rest = base.firstOrNull { name.startsWith("$it ") }?.let { name.removePrefix("$it ") } ?: continue
-            val number = Regex("^(?:season (\\d)|(\\d) ?(?:nd|rd|th) season)$").find(rest)
+            val number = seasonNumber.find(rest)
                 ?.let { m -> m.groupValues.drop(1).first { it.isNotEmpty() }.toInt() }
                 ?: ORDINALS.indexOfFirst { rest == "$it season" }.takeIf { it >= 0 }?.plus(2)
                 ?: continue
@@ -162,4 +177,39 @@ fun seasonAliases(baseNames: List<String>, entries: List<List<String>>): Map<Int
         }
     }
     return result
+}
+
+class Entry(
+    val source: String,
+    val type: String,
+    val id: String,
+    val name: String,
+    val names: List<String>,
+    val year: Int?,
+    val poster: String?
+)
+
+/**
+ * The entries that contain the query as whole words, one per title and kind, exact names first.
+ * Also returns how many matched before doubles were removed.
+ */
+fun pickTitles(all: List<Entry>, query: String): Pair<Int, List<Entry>> {
+    val wanted = " ${normalize(query)} "
+    class Named(val entry: Entry) {
+        val names = entry.names.map { normalize(it) }.toSet()
+    }
+    val matching = all.map { Named(it) }.filter { n -> n.names.any { " $it ".contains(wanted) } }
+
+    val kept = ArrayList<Named>()
+    for (new in matching) {
+        // The earlier entry wins (Cinemeta is listed before Kitsu)
+        val double = kept.any { old ->
+            old.entry.type == new.entry.type &&
+                old.names.any { it in new.names } &&
+                (old.entry.year == null || new.entry.year == null ||
+                    kotlin.math.abs(old.entry.year - new.entry.year) <= 1)
+        }
+        if (!double) kept.add(new)
+    }
+    return matching.size to kept.map { it.entry }.sortedBy { if (" ${normalize(it.name)} " == wanted) 0 else 1 }
 }

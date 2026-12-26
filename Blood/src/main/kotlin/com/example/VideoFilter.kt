@@ -20,9 +20,11 @@ import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import com.lagradost.cloudstream3.CommonActivity
 import java.lang.ref.WeakReference
+import java.lang.reflect.Method
 import java.util.WeakHashMap
 
 object VideoFilter : Application.ActivityLifecycleCallbacks {
+    private const val SCAN_DELAY = 100L
     private val handler = Handler(Looper.getMainLooper())
     private var reported = ""
     private var lastError = ""
@@ -90,11 +92,21 @@ object VideoFilter : Application.ActivityLifecycleCallbacks {
         watched.keys.toList().forEach { unwatch(it) }
     }
 
-    /** Call after a setting changes. */
-    fun update(store: Store) = onMain {
+    /**
+     * Call after a setting changes. While a slider is [dragging], views already filtered are only
+     * repainted; a full scan and a log line follow when it is released.
+     */
+    fun update(store: Store, dragging: Boolean = false) = onMain {
         val look = store.look
+        val wasOn = paint != null
         active = look
         paint = filterMatrix(look)?.let { Paint().apply { colorFilter = ColorMatrixColorFilter(ColorMatrix(it)) } }
+        // Switching the filter on or off moves the player, which needs the full scan
+        if (dragging && wasOn == (paint != null)) {
+            val views = swapped.values.mapNotNull { it.texture.get() } + painted.keys
+            views.distinct().forEach { tint(it) }
+            return@onMain
+        }
         reported = ""
         scanAll()
         BloodLog.add("VIDEO filter set to ${look.name}")
@@ -104,12 +116,18 @@ object VideoFilter : Application.ActivityLifecycleCallbacks {
         if (watched[activity] != null) return
         // A weak reference so the listeners do not keep the screen alive
         val root = WeakReference(activity.window.decorView)
+        // Many layout passes can follow each other, so they share one scan
+        var queued = false
+        val pass = Runnable {
+            queued = false
+            safely { root.get()?.let { scan(it) } }
+        }
         val layout = ViewTreeObserver.OnGlobalLayoutListener {
             // Posted, because views must not be added during a layout pass
-            handler.post { safely { root.get()?.let { scan(it) } } }
+            if (!queued) queued = handler.postDelayed(pass, SCAN_DELAY)
         }
         val draw = ViewTreeObserver.OnPreDrawListener {
-            safely { swapped.entries.toList().forEach { follow(it.key, it.value) } }
+            if (swapped.isNotEmpty()) safely { swapped.entries.toList().forEach { follow(it.key, it.value) } }
             true
         }
         activity.window.decorView.viewTreeObserver.addOnGlobalLayoutListener(layout)
@@ -141,12 +159,20 @@ object VideoFilter : Application.ActivityLifecycleCallbacks {
         return count
     }
 
-    private fun call(target: Any, name: String): Any? = target.javaClass.getMethod(name).invoke(target)
+    // Method lookups are remembered, as some are needed before every frame
+    private val methods = HashMap<Pair<Class<*>, String>, Method>()
+
+    private fun method(type: Class<*>, name: String, vararg parameters: Class<*>): Method =
+        methods.getOrPut(type to name) { type.getMethod(name, *parameters) }
+
+    private fun call(target: Any, name: String): Any? = method(target.javaClass, name).invoke(target)
+
+    private fun playerClass(player: Any) =
+        Class.forName("androidx.media3.common.Player", false, player.javaClass.classLoader)
 
     // Through the public Player interface, as the player class itself may not be public
     private fun playerCall(player: Any, name: String, type: Class<*>, value: View) {
-        val api = Class.forName("androidx.media3.common.Player", false, player.javaClass.classLoader)
-        api.getMethod(name, type).invoke(player, value)
+        method(playerClass(player), name, type).invoke(player, value)
     }
 
     private fun apply(playerView: ViewGroup) {
@@ -189,8 +215,7 @@ object VideoFilter : Application.ActivityLifecycleCallbacks {
     /** Tells [SameSource] which address is playing. */
     private fun notePlaying(playerView: ViewGroup) {
         val player = call(playerView, "getPlayer") ?: return
-        val api = Class.forName("androidx.media3.common.Player", false, player.javaClass.classLoader)
-        val item = api.getMethod("getCurrentMediaItem").invoke(player) ?: return
+        val item = method(playerClass(player), "getCurrentMediaItem").invoke(player) ?: return
         val local = item.javaClass.getField("localConfiguration").get(item) ?: return
         SameSource.playing(local.javaClass.getField("uri").get(local).toString())
     }
