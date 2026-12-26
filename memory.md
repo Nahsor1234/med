@@ -125,7 +125,7 @@ Other: `Blood/build.gradle.kts` (version, description), `build.gradle.kts` + `se
 | Task | AI | Files | Status |
 |---|---|---|---|
 | Phone test of the untested items above | owner | none | Open |
-| v18 (owner approved audit items: tests, 1-9, 11; not 10) | Claude (Sonnet 5.6) | `Blood/`, `build.gradle.kts`, `.github/workflows/build.yml` | In progress on branch `v18` |
+| v18 (owner approved audit items: tests, 1-9, 11; not 10) | Claude (Sonnet 5.6) | `Blood/`, `build.gradle.kts`, `.github/workflows/build.yml` | PR #12 open, not merged. Not tested on a phone |
 
 Ideas offered to the owner, **not approved** (explain and wait first): strict "Hindi only"; backup/restore
 settings; remember source after restart; automatic tests; skip failing providers for a while; save Home rows;

@@ -24,6 +24,8 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew :Blood:testDebugUnitTest
+          # Fails if no test ran at all
+          ls Blood/build/test-results/testDebugUnitTest/*TitlesTest.xml
       - name: Build
         run: |
           chmod +x gradlew
