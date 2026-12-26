@@ -32,7 +32,8 @@ class StrictSearchProvider : MainAPI() {
         val wanted = normalize(query)
         if (wanted.isBlank()) return emptyList()
 
-        val others = synchronized(APIHolder.allProviders) {
+        // Copy under the list's own lock
+        val others = APIHolder.allProviders.withLock {
             APIHolder.allProviders.toList()
         }.filter { it !== this }
 
@@ -48,7 +49,9 @@ class StrictSearchProvider : MainAPI() {
     private suspend fun safeSearch(api: MainAPI, query: String): List<SearchResponse> =
         withTimeoutOrNull(15_000) {
             try {
-                api.search(query) ?: emptyList()
+                // Paged search (as the app calls it) also covers providers
+                // that only implement the old search(query)
+                api.search(query, 1)?.items ?: emptyList()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
