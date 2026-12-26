@@ -8,22 +8,32 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 
-private const val MAX_ENTRIES = 5000
-private const val MAX_LENGTH = 12_000
-private const val MAX_FILE = 2_000_000L
+private const val MAX_ENTRIES = 20_000
+private const val MAX_LENGTH = 60_000
+private const val MAX_CHARS = 4_000_000 // all entries together, to limit memory use
+private const val MAX_FILE = 8_000_000L
 
 /** One entry. The text can still grow while an AI reply is arriving. */
 class LogLine(val time: String, var message: String) {
     override fun toString() = "$time  $message"
 }
 
-/** Last 5000 entries, also written to a file so they survive a restart or crash. */
+/** The newest entries, also written to a file so they survive a restart or crash. */
 object StrictLog {
     private val lines = ArrayDeque<LogLine>()
     private val secrets = HashSet<String>()
     private val writer = Executors.newSingleThreadExecutor { Thread(it, "strict-log").apply { isDaemon = true } }
     private var file: File? = null
     private var old: File? = null
+    private var chars = 0
+
+    /** Detailed logging, switched on from the log screen. */
+    @Volatile
+    var verbose = false
+
+    fun debug(message: () -> String) {
+        if (verbose) add(message())
+    }
 
     /** Goes up with every change, so an open log screen knows to redraw. */
     @Volatile
@@ -61,16 +71,23 @@ object StrictLog {
         val time = SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT).format(Date())
         val line = LogLine(time, clean(message))
         lines.addLast(line)
-        while (lines.size > MAX_ENTRIES) lines.removeFirst()
+        chars += line.message.length
+        trim()
         changes++
         return line
+    }
+
+    private fun trim() {
+        while (lines.size > MAX_ENTRIES || (chars > MAX_CHARS && lines.size > 1)) {
+            chars -= lines.removeFirst().message.length
+        }
     }
 
     private fun save(line: String) {
         val target = file ?: return
         writer.execute {
             try {
-                if (target.length() > MAX_FILE) target.writeText(text().takeLast(MAX_FILE.toInt() / 4))
+                if (target.length() > MAX_FILE) target.writeText(text().takeLast(MAX_FILE.toInt() / 2) + "\n")
                 else target.appendText(line + "\n")
             } catch (e: Throwable) {
                 Log.w("StrictSearch", "Log not saved: ${e.message}")
@@ -87,14 +104,20 @@ object StrictLog {
 
     /** An error with where it happened. */
     fun error(message: String, e: Throwable) {
-        val trace = Log.getStackTraceString(e).lines().take(25).joinToString("\n")
+        val trace = Log.getStackTraceString(e).lines().take(if (verbose) 200 else 40).joinToString("\n")
         add("$message ERROR ${e.javaClass.simpleName}: ${e.message?.take(300)}\n$trace")
     }
 
     /** An entry that grows piece by piece. Call [done] at the end. */
     class Live internal constructor(private val line: LogLine) {
         fun append(text: String) = synchronized(StrictLog) {
-            if (line.message.length < MAX_LENGTH) line.message = clean(line.message + text)
+            if (line.message.length < MAX_LENGTH) {
+                val before = line.message.length
+                line.message = clean(line.message + text)
+                // An entry already dropped or cleared is no longer counted
+                if (lines.any { it === line }) chars += line.message.length - before
+                trim()
+            }
             changes++
         }
 
@@ -107,6 +130,13 @@ object StrictLog {
     @Synchronized
     fun entries(filter: String = "All", search: String = ""): List<String> =
         lines.filter { matchesLog(it.message, filter, search) }.map { it.toString() }
+
+    /** How many entries match, and the newest [limit] of them. */
+    @Synchronized
+    fun recent(filter: String, search: String, limit: Int): Pair<Int, List<String>> {
+        val matching = lines.filter { matchesLog(it.message, filter, search) }
+        return matching.size to matching.takeLast(limit).map { it.toString() }
+    }
 
     @Synchronized
     fun text(): String = lines.joinToString("\n")
@@ -121,6 +151,7 @@ object StrictLog {
     @Synchronized
     fun clear() {
         lines.clear()
+        chars = 0
         changes++
         writer.execute {
             file?.delete()

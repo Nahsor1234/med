@@ -93,9 +93,12 @@ object Ai {
             val connection = open(store, path, body)
             try {
                 val reply = StringBuilder()
+                val start = System.currentTimeMillis()
                 fun take(json: String) {
+                    StrictLog.debug { "AI RAW $json" }
                     val piece = textIn(store.aiProvider, JSONObject(json))
                     if (piece.isNotEmpty()) {
+                        if (reply.isEmpty()) StrictLog.add("AI first text after ${System.currentTimeMillis() - start} ms")
                         reply.append(piece)
                         onText(piece)
                     }

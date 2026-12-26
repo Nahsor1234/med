@@ -44,7 +44,10 @@ object Database {
 
     private suspend fun json(url: String): JSONObject? = withTimeoutOrNull(7_000) {
         try {
-            JSONObject(app.get(url).text)
+            val start = System.currentTimeMillis()
+            val text = app.get(url).text
+            StrictLog.debug { "Database GET $url: ${text.length} characters in ${System.currentTimeMillis() - start} ms" }
+            JSONObject(text)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {

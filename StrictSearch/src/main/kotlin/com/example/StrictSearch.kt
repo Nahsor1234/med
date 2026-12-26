@@ -44,6 +44,7 @@ class StrictSearchPlugin : Plugin() {
     override fun load(context: Context) {
         StrictLog.init(context.applicationContext)
         val store = Store(context.applicationContext)
+        StrictLog.verbose = store.verbose
         VideoFilter.start(context, store)
         registerMainAPI(StrictSearchProvider(store))
         // Gear button on the extension
@@ -256,6 +257,7 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
         val examples = if (removed.isEmpty()) "" else
             ", removed e.g. " + removed.take(3).joinToString(" | ") { it.name }
         StrictLog.add("SEARCH ${api.name}: got ${all.size}, kept ${kept.size}, $time ms$examples")
+        StrictLog.debug { "SEARCH ${api.name} all titles: ${all.joinToString(" | ") { it.name }}" }
         store.setStatus(api.name, "$OK, ${time / 1000}.${time % 1000 / 100} s")
         return kept.map {
             val clean = cleanTitle(it.name)
@@ -482,6 +484,9 @@ class StrictSearchProvider(private val store: Store) : MainAPI() {
                         "LINK ${api.name}: ${link.name} | quality ${link.quality} | " +
                             "${found.joinToString("+").ifEmpty { "no language" }} | $host"
                     )
+                }
+                StrictLog.debug {
+                    "LINK detail ${api.name}: ${link.name} | type ${link.type} | headers ${link.headers.keys.joinToString()}"
                 }
                 collector.add(api.name, link.url.ifEmpty { link.name }, label(link, api.name, found), found)
             }
