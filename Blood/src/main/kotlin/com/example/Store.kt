@@ -176,7 +176,7 @@ class Store(context: Context) {
                     settings.getInt("filter_preset", 0), settings.getInt("filter_brightness", 0),
                     settings.getInt("filter_contrast", 100), settings.getInt("filter_saturation", 100)
                 )
-            return runCatching { lookFrom(JSONObject(saved)) }.getOrDefault(PRESETS.first())
+            return runCatching { own(lookFrom(JSONObject(saved))) }.getOrDefault(PRESETS.first())
         }
         set(value) = settings.edit().putString("look", value.json().toString()).apply()
 

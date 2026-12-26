@@ -35,7 +35,7 @@ private fun decode(bytes: ByteArray): Bitmap? {
     val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
     var sample = 1
-    while (size.outWidth / (sample * 2) >= 640) sample *= 2
+    while (size.outWidth / (sample * 2) >= 1280) sample *= 2
     return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
 }
 
@@ -241,7 +241,7 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
         val builtIn = PRESETS.any { it.name == current.name }
         if (section == "Adjust" && builtIn) {
             content.addSpaced(context.label("Built-in filters cannot be changed.", 13f, GREY), 12)
-            content.group(null, listOf(context.item("Make a new one from this", "Unlocks the sliders") {
+            content.group(null, listOf(context.item("Make a new one from ${current.name}", "Unlocks the sliders") {
                 use(current.copy(name = EDITED))
                 build()
             }))
@@ -362,7 +362,10 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
             val loaded = withContext(Dispatchers.IO) { load() }
             if (loaded == null) {
                 if (picture == null) preview.message = "Could not load the picture"
-                else toast(context, "Could not load a new picture")
+                else {
+                    preview.setPicture(picture)
+                    toast(context, "Could not load a new picture")
+                }
                 return@launch
             }
             picture = loaded
@@ -381,7 +384,9 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
         }
         addView(original, LinearLayout.LayoutParams(0, -2, 1.6f))
         addView(button("New picture") {
-            toast(context, "Loading a picture\u2026")
+            // Hide the old picture while the new one downloads
+            preview.message = "Loading a high quality picture\u2026 this may take a few seconds"
+            preview.setPicture(null)
             showPicture { randomPicture(context.applicationContext) }
         }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = context.dp(6) })
         addView(button("Default") {
@@ -390,7 +395,10 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
         }, LinearLayout.LayoutParams(0, -2, 0.8f).apply { marginStart = context.dp(6) })
     }
     val top = context.column().apply {
-        addView(preview, LinearLayout.LayoutParams(-1, context.dp(170)))
+        // As wide as the page, in the 16:9 shape of the pictures
+        val width = (context.resources.displayMetrics.widthPixels * 0.98).toInt() - context.dp(32)
+        val height = minOf(width * 9 / 16, context.resources.displayMetrics.heightPixels * 2 / 5)
+        addView(preview, LinearLayout.LayoutParams(-1, height))
         addSpaced(buttons, 6)
     }
     showPicture { saved(File(context.filesDir, RANDOM_FILE)) ?: animePicture(context.applicationContext) }

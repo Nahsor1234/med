@@ -44,7 +44,13 @@ val PRESETS = listOf(
     Look("Vivid", contrast = 108, saturation = 135),
     Look("Warm", warmth = 25),
     Look("Cool", warmth = -25),
-    Look("Black & white", saturation = 0)
+    Look("Black & white", saturation = 0),
+    Look("Sharp", contrast = 105, sharpness = 65),
+    Look("HDR style", contrast = 112, saturation = 112, sharpness = 20, shadows = 25, highlights = -20),
+    Look("Dark scenes", brightness = 6, gamma = 125, shadows = 30),
+    Look("Soft", contrast = 93, saturation = 96, highlights = -15),
+    Look("Night comfort", brightness = -8, contrast = 95, warmth = 30),
+    Look("Retro", brightness = 4, contrast = 92, saturation = 70, warmth = 22)
 )
 
 /** The look that matches settings from version 10 or older. Night no longer exists. */
