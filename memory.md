@@ -77,16 +77,16 @@ Other: `Blood/build.gradle.kts` (version, description), `build.gradle.kts` + `se
 - There are no automated tests. Testing = CI build + manual test on the phone.
 
 ## Current status (checked 2026-12-26)
-- Version **9**. main = `c35b8c8`. CI passed. Published: `Blood-c35b8c8.cs3`.
+- Version **10** (PR #3). CI passed.
 - Owner confirmed **v5** works on the phone.
-- **v6 to v9: build only, except: owner reports the video colour filter does not work** (version not stated).
+- **v6 to v10: no phone test, except v9: owner reported the colour filter did not work** (fixed in v10, untested).
 - No real AI provider call has been tested.
 
 ## Known issues / to check on the phone (from reading code, not tested)
 - "Hindi only" is not fully strict: if no Hindi source arrives in the first 8 s, other languages are
   shown, and Hindi found later is added too (`Collector.kt`, timer in `Blood.kt`).
-- v9 has a new plugin name, so an old "Strict Search" install may stay next to Blood. Blood ignores it
-  as a provider. Old bookmarks and watch history may not carry over (name and URL changed).
+- Old "Strict Search" bookmarks and watch history may not carry over to Blood (name and URL changed).
+- v10 filter: HDR video may look different while a filter is on (TextureView).
 
 ## Decisions and why
 - Titles from databases: clean, strict list with one card per title; videos still come from providers.
@@ -105,7 +105,7 @@ Other: `Blood/build.gradle.kts` (version, description), `build.gradle.kts` + `se
 ## Open tasks
 | Task | AI | Files | Status |
 |---|---|---|---|
-| v10 (owner approved) | Claude (Sonnet 5.6) | `Blood/` | Code written, waiting for CI |
+| v10 (owner approved) | Claude (Sonnet 5.6) | `Blood/` | Merged and published (PR #3), CI passed. Not tested on a phone |
 | Phone test of v10 | owner | none | Open |
 
 Facts from CloudStream v4.9.1 source:

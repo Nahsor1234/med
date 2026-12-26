@@ -326,7 +326,8 @@ private fun editTopic(context: Context, store: Store, old: Topic?, saved: () -> 
                 store.topics = if (old == null) store.topics + topic
                 else store.topics.map { if (it.name == old.name) topic else it }
                 if (old != null && old.name != topic.name) store.removePicks(old.name)
-                HomeTopics.refresh(store, topic)
+                // Changed or never loaded: ask now, even if it failed a moment ago
+                HomeTopics.refresh(store, topic, store.picks(topic) == null)
                 dialog.dismiss()
                 saved()
             }
