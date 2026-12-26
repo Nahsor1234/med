@@ -13,6 +13,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 object Ai {
+    private fun isNemotron(model: String) = "nemotron" in model.lowercase(Locale.ROOT)
+
     private fun base(store: Store): String = when (store.aiProvider) {
         "Gemini" -> "https://generativelanguage.googleapis.com/v1beta"
         "OpenAI" -> "https://api.openai.com/v1"
@@ -74,7 +76,7 @@ object Ai {
     private fun addThinking(provider: String, model: String, level: String, body: JSONObject) {
         if (level == "Default") {
             // Nemotron can spend a small default limit on thinking and never reach the answer
-            if (provider !in listOf("Gemini", "Claude") && "nemotron" in model.lowercase(Locale.ROOT)) {
+            if (provider !in listOf("Gemini", "Claude") && isNemotron(model)) {
                 body.put("max_tokens", 8192)
             }
             return
@@ -96,7 +98,7 @@ object Ai {
                     .put("output_config", JSONObject().put("effort", effort))
             }
             "OpenRouter" -> body.put("reasoning", JSONObject().put("effort", if (off) "none" else effort))
-            else -> if ("nemotron" in model.lowercase(Locale.ROOT)) {
+            else -> if (isNemotron(model)) {
                 body.put("chat_template_kwargs", JSONObject().put("enable_thinking", !off))
                 if (!off) body.put("reasoning_budget", budget).put("max_tokens", budget + 4096)
             } else body.put("reasoning_effort", if (off) "none" else effort)
@@ -193,9 +195,6 @@ object Ai {
                 connection.disconnect()
             }
         }
-
-    private fun JSONArray?.objects(): List<JSONObject> =
-        if (this == null) emptyList() else List(length()) { getJSONObject(it) }
 
     /** Model names offered by the provider right now. */
     suspend fun models(store: Store): List<String> {
@@ -295,7 +294,7 @@ object Ai {
                 BloodLog.add("AI no titles (stop: $stopped, ${text.length} characters), trying once more")
                 val again = JSONObject(plain)
                 // For Nemotron the retry also turns thinking off, so the answer fits
-                if (store.aiProvider !in listOf("Gemini", "Claude") && "nemotron" in model.lowercase(Locale.ROOT)) {
+                if (store.aiProvider !in listOf("Gemini", "Claude") && isNemotron(model)) {
                     again.put("chat_template_kwargs", JSONObject().put("enable_thinking", false))
                         .put("max_tokens", 4096)
                 }

@@ -61,7 +61,8 @@ Code is in `Blood/src/main/kotlin/com/example/`.
 | PlayerButton.kt | Filter button and panel in the player |
 | Database.kt | Cinemeta and Kitsu: search, home rows, details, AI title lookup |
 | Finder.kt | Finds a database title/episode on one provider (10 min page cache) |
-| Titles.kt | Pure logic: normalize, clean titles, detect language, merge episodes, season names |
+| Titles.kt | Pure logic: normalize, clean titles, detect language, merge episodes, season names, removing doubles |
+| Json.kt | Small JSON helper |
 | Collector.kt | Which sources reach the player and when (max 15 per provider) |
 | Store.kt | Saved settings, saved provider pages per card, one-time copy of old Strict Search settings |
 | Ai.kt | AI network calls: models list, streaming, thinking levels |
@@ -86,7 +87,7 @@ Other: `Blood/build.gradle.kts` (version, description), `build.gradle.kts` + `se
 - A push that changes only root `*.md` or `*.zip` files does not build.
 - Release: raise `version` in `Blood/build.gradle.kts` AND `VERSION` in `Ui.kt` (must match).
 - Install URL: https://raw.githubusercontent.com/Nahsor1234/med/main/repo.json
-- There are no automated tests. Testing = CI build + manual test on the phone.
+- CI also runs unit tests (`Blood/src/test/`, pure logic only). The rest needs a manual test on the phone.
 
 ## Current status (checked 2026-12-27)
 - Version **17** is merged and published. PR #11 (keep old builds) is merged.
@@ -124,6 +125,7 @@ Other: `Blood/build.gradle.kts` (version, description), `build.gradle.kts` + `se
 | Task | AI | Files | Status |
 |---|---|---|---|
 | Phone test of the untested items above | owner | none | Open |
+| v18 (owner approved audit items: tests, 1-9, 11; not 10) | Claude (Sonnet 5.6) | `Blood/`, `build.gradle.kts`, `.github/workflows/build.yml` | In progress on branch `v18` |
 
 Ideas offered to the owner, **not approved** (explain and wait first): strict "Hindi only"; backup/restore
 settings; remember source after restart; automatic tests; skip failing providers for a while; save Home rows;
@@ -150,3 +152,4 @@ Facts from CloudStream v4.9.1 source:
 | 2026-12-26 | Claude (Sonnet 5.6) | 12-14 | PR #5-#7 | AI retry; new prompt, same source; source labels, Ask AI, popups, gamma/shadows |
 | 2026-12-26/27 | Claude (Sonnet 5.6) | 15-17 | PR #8-#10 | AI filters auto-save; preview picture now from the repo |
 | 2026-12-27 | Claude (Sonnet 5.6) | 17 | PR #11 | CI keeps the last 10 builds (fixes repeated digest error) |
+| 2026-12-27 | Claude (Sonnet 5.6) | 18 | `v18` | Speed and cleanup, same behaviour: regexes built once, lighter filter scans, one title write per search, expired pages dropped, log fixes, first tests. jsoup/jackson lines removed |

@@ -146,9 +146,9 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
         preview.show(filterMatrix(store.look))
         enhance(preview, store.look)
     }
-    fun use(look: Look) {
+    fun use(look: Look, dragging: Boolean = false) {
         store.look = look
-        VideoFilter.update(store)
+        VideoFilter.update(store, dragging)
         draw()
     }
 
@@ -199,10 +199,13 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
                         // A built-in filter is never changed; a saved one keeps its name until "Save"
                         val old = store.look
                         val name = if (PRESETS.any { it.name == old.name }) EDITED else old.name
-                        use(change(old, progress + low).copy(name = name))
+                        use(change(old, progress + low).copy(name = name), dragging = true)
                     }
                     override fun onStartTrackingTouch(bar: SeekBar) {}
-                    override fun onStopTrackingTouch(bar: SeekBar) { content.post { build() } }
+                    override fun onStopTrackingTouch(bar: SeekBar) {
+                        VideoFilter.update(store)
+                        content.post { build() }
+                    }
                 })
             })
         }

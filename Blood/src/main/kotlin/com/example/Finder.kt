@@ -42,21 +42,42 @@ private class Page(val seasons: List<Int>, val title: String, val response: Load
 
 private typealias Guard = suspend (String, String, Long, suspend () -> Any?) -> Any?
 
+/** A series page's episode lists, each marked "dub" if it is the dubbed one. */
+fun episodeGroups(response: LoadResponse): List<Pair<String, List<Episode>>> = when (response) {
+    is TvSeriesLoadResponse -> listOf("" to response.episodes)
+    is AnimeLoadResponse -> response.episodes.map { (status, list) ->
+        (if (status == DubStatus.Dubbed) "dub" else "") to list
+    }
+    else -> emptyList()
+}
+
+private const val KEEP_PAGES = 600_000L
+
 class Finder(private val guard: Guard) {
     // Pages are reused for the next episode, for 10 minutes
     private val cache = ConcurrentHashMap<String, Pair<Long, List<Page>>>()
 
     suspend fun find(api: MainAPI, wanted: Wanted): List<Target> {
         val key = "${api.name}|${wanted.names.first()}|${wanted.year}|${wanted.season}|${wanted.movie}"
-        val cached = cache[key]?.takeIf { System.currentTimeMillis() - it.first < 600_000 }?.second
+        val cached = cache[key]?.takeIf { System.currentTimeMillis() - it.first < KEEP_PAGES }?.second
         val pages = cached ?: pages(api, wanted).also {
-            if (it.isNotEmpty()) cache[key] = System.currentTimeMillis() to it
+            if (it.isNotEmpty()) {
+                removeExpired()
+                cache[key] = System.currentTimeMillis() to it
+            }
         }
         val targets = pages.flatMap { targets(it, wanted) }.distinctBy { it.data }.take(4)
         if (targets.isEmpty() && pages.isNotEmpty()) BloodLog.add(
             "FIND ${api.name}: page found but not season ${wanted.season} episode ${wanted.episode}"
         )
         return targets
+    }
+
+    // An iterator, as removeIf needs a newer Android than the app supports
+    private fun removeExpired() {
+        val now = System.currentTimeMillis()
+        val pages = cache.values.iterator()
+        while (pages.hasNext()) if (now - pages.next().first >= KEEP_PAGES) pages.remove()
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -115,14 +136,7 @@ class Finder(private val guard: Guard) {
             is LiveStreamLoadResponse -> listOf(Target(response.dataUrl, page.title))
             else -> emptyList()
         }
-        val groups: List<Pair<String, List<Episode>>> = when (response) {
-            is TvSeriesLoadResponse -> listOf("" to response.episodes)
-            is AnimeLoadResponse -> response.episodes.map { (status, list) ->
-                (if (status == DubStatus.Dubbed) "dub" else "") to list
-            }
-            else -> emptyList()
-        }
-        return groups.mapNotNull { (dub, list) ->
+        return episodeGroups(response).mapNotNull { (dub, list) ->
             val inSeason = page.seasons.asSequence()
                 .map { number -> list.filter { (it.season ?: 1) == number } }
                 .firstOrNull { it.isNotEmpty() } ?: emptyList()

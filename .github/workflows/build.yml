@@ -20,6 +20,10 @@ jobs:
       - uses: android-actions/setup-android@v4
         with:
           packages: platform-tools
+      - name: Test
+        run: |
+          chmod +x gradlew
+          ./gradlew :Blood:testDebugUnitTest
       - name: Build
         run: |
           chmod +x gradlew
