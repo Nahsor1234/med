@@ -136,7 +136,7 @@ class BloodProvider(private val store: Store) : MainAPI() {
         if (cards.isNotEmpty()) return newHomePageResponse(row, cards, false)
         val text = when {
             !HomeTopics.ready(store) -> "Set up AI search first"
-            HomeTopics.hasFailed(topic) -> "AI failed, see Blood logs"
+            HomeTopics.hasFailed(topic) -> "No AI picks, see Blood logs"
             else -> "Loading AI picks\u2026"
         }
         val card = newMovieSearchResponse(text, "$mainUrl/wait/${name.hashCode()}", TvType.Movie) {}
@@ -465,12 +465,21 @@ class BloodProvider(private val store: Store) : MainAPI() {
 
     private val finder = Finder { api, step, ms, block -> guarded(api, step, ms, block) }
 
+    /** The same for every episode of a title. */
+    private fun showKey(data: String): String = runCatching {
+        if (data.startsWith("{")) Wanted.parse(data).let { normalize(it.names.first()) + it.year }
+        else normalize(cleanTitle(JSONArray(data).getJSONObject(0).getString("h")).title)
+    }.getOrDefault(data)
+
     override suspend fun loadLinks(
         data: String,
         isCasting: Boolean,
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ): Boolean {
+        val show = showKey(data)
+        val previous = SameSource.wanted(show)
+        val matched = java.util.concurrent.atomic.AtomicBoolean(false)
         val active = providers()
         val collector = Collector(store.language, store.onlyLanguage, callback, store.perProvider)
         // Fast, working providers go first
@@ -495,7 +504,7 @@ class BloodProvider(private val store: Store) : MainAPI() {
                         launch {
                             limit.withPermit {
                                 finder.find(api, wanted).forEach {
-                                    loadFrom(api, it.data, it.hint, isCasting, subtitleCallback, collector)
+                                    loadFrom(api, it.data, it.hint, isCasting, subtitleCallback, collector, show, previous, matched)
                                 }
                             }
                         }
@@ -508,7 +517,7 @@ class BloodProvider(private val store: Store) : MainAPI() {
                         val api = apis[entry.getString("a")] ?: return@mapNotNull null
                         launch {
                             limit.withPermit {
-                                loadFrom(api, entry.getString("d"), entry.getString("h"), isCasting, subtitleCallback, collector)
+                                loadFrom(api, entry.getString("d"), entry.getString("h"), isCasting, subtitleCallback, collector, show, previous, matched)
                             }
                         }
                     }
@@ -528,7 +537,10 @@ class BloodProvider(private val store: Store) : MainAPI() {
         titleHint: String,
         isCasting: Boolean,
         subtitleCallback: (SubtitleFile) -> Unit,
-        collector: Collector<ExtractorLink>
+        collector: Collector<ExtractorLink>,
+        show: String,
+        previous: SourceId?,
+        matched: java.util.concurrent.atomic.AtomicBoolean
     ) {
         var count = 0
         var hidden = 0
@@ -552,7 +564,15 @@ class BloodProvider(private val store: Store) : MainAPI() {
                 if (isHidden(link.name, link.quality, torrent, store.minQuality, store.hideCam, store.hideTorrents)) {
                     hidden++
                 } else {
-                    collector.add(api.name, link.url.ifEmpty { link.name }, label(link, api.name, found), found)
+                    val id = SameSource.id(api.name, link, found)
+                    SameSource.offer(link.url, show, id)
+                    val same = id == previous && link.javaClass == ExtractorLink::class.java &&
+                        SameSource.canRename(link) && matched.compareAndSet(false, true) && SameSource.prioritise()
+                    if (same) BloodLog.add("PLAY same source as last episode: ${api.name} ${link.source}")
+                    collector.add(
+                        api.name, link.url.ifEmpty { link.name },
+                        label(link, api.name, found, if (same) SAME_SOURCE else link.source), found, same
+                    )
                 }
             }
         }
@@ -561,11 +581,11 @@ class BloodProvider(private val store: Store) : MainAPI() {
 
     // Only plain links are renamed; special kinds (DRM, playlist) stay untouched
     @Suppress("DEPRECATION")
-    private fun label(link: ExtractorLink, provider: String, languages: Set<String>): ExtractorLink {
+    private fun label(link: ExtractorLink, provider: String, languages: Set<String>, source: String): ExtractorLink {
         if (link.javaClass != ExtractorLink::class.java) return link
         val language = if (languages.isEmpty()) "" else "[${languages.joinToString("+")}] "
         return ExtractorLink(
-            source = link.source,
+            source = source,
             name = "$provider · $language${link.name}",
             url = link.url,
             referer = link.referer,

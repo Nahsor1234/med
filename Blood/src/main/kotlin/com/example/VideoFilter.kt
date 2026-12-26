@@ -151,6 +151,7 @@ object VideoFilter : Application.ActivityLifecycleCallbacks {
 
     private fun apply(playerView: ViewGroup) {
         store?.let { saved -> safely { addFilterButton(playerView, saved) } }
+        safely { notePlaying(playerView) }
         val surface = call(playerView, "getVideoSurfaceView") as? View ?: return
         // Already tintable: paint it directly
         if (surface is TextureView) {
@@ -183,6 +184,15 @@ object VideoFilter : Application.ActivityLifecycleCallbacks {
         }
         tint(texture)
         follow(playerView, swap)
+    }
+
+    /** Tells [SameSource] which address is playing. */
+    private fun notePlaying(playerView: ViewGroup) {
+        val player = call(playerView, "getPlayer") ?: return
+        val api = Class.forName("androidx.media3.common.Player", false, player.javaClass.classLoader)
+        val item = api.getMethod("getCurrentMediaItem").invoke(player) ?: return
+        val local = item.javaClass.getField("localConfiguration").get(item) ?: return
+        SameSource.playing(local.javaClass.getField("uri").get(local).toString())
     }
 
     private fun tint(view: TextureView) {

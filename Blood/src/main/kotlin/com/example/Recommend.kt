@@ -15,7 +15,9 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Only suggestions found in the databases are returned. Titles are looked up while the reply arrives. */
-suspend fun recommend(store: Store, request: String, use: String, extra: String): List<Entry> {
+suspend fun recommend(
+    store: Store, request: String, use: String, extra: String, watched: List<String> = emptyList()
+): List<Entry> {
     val limit = Semaphore(5)
     var ideas: List<Idea> = emptyList()
     val entries = coroutineScope {
@@ -26,7 +28,7 @@ suspend fun recommend(store: Store, request: String, use: String, extra: String)
             }
         }
         val partial = StringBuilder()
-        ideas = Ai.suggest(store, request, use, extra) { piece ->
+        ideas = Ai.suggest(store, request, use, extra, watched) { piece ->
             partial.append(piece)
             if ('}' in piece) parseIdeas(partial.toString()).forEach { lookUp(it) }
         }
@@ -73,7 +75,8 @@ object HomeTopics {
                 val entries = limit.withPermit {
                     BloodLog.add("AI HOME '${topic.name}' with ${store.aiProvider}")
                     val request = if (topic.name == RECOMMENDED) "Recommend titles I would enjoy" else topic.name
-                    recommend(store, request, HOME, topicInstructions(store, topic))
+                    val (extra, watched) = topicInstructions(store, topic)
+                    recommend(store, request, HOME, extra, watched)
                 }
                 if (entries.isNotEmpty()) {
                     store.savePicks(topic, entries)

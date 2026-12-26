@@ -216,13 +216,14 @@ object Ai {
         request: String,
         use: String = SEARCH,
         extra: String = store.aiTaste,
+        watched: List<String> = emptyList(),
         onThought: (String) -> Unit = {},
         onText: (String) -> Unit = {}
     ): List<Idea> {
         val model = store.aiValue("model").removePrefix("models/")
         require(model.isNotBlank()) { "Choose a model in Blood AI settings" }
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())
-        val system = systemPrompt(today, store.language, extra)
+        val system = systemPrompt(today, store.language, extra, watched)
 
         val path: String
         val body: JSONObject
@@ -274,7 +275,7 @@ object Ai {
                 BloodLog.add("AI skipped extra settings: the model refused them. ${e.message?.take(300)}")
                 send(JSONObject(plain))
             }
-            if (parseIdeas(text).isEmpty()) {
+            if (parseIdeas(text).isEmpty() && !isNoMatch(text)) {
                 BloodLog.add("AI no titles (stop: $stopped, ${text.length} characters), trying once more")
                 val again = JSONObject(plain)
                 // For Nemotron the retry also turns thinking off, so the answer fits
@@ -293,7 +294,7 @@ object Ai {
         }
         BloodLog.add("AI finished: ${reply.length} characters in ${System.currentTimeMillis() - started} ms")
         return parseIdeas(reply).also {
-            check(it.isNotEmpty()) {
+            check(it.isNotEmpty() || isNoMatch(reply)) {
                 "No titles in the reply (stop: $stopped, ${reply.length} characters): " +
                     reply.take(200).ifBlank { "empty reply" }
             }

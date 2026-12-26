@@ -38,7 +38,7 @@ import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 
 private const val NAME = "Blood"
-const val VERSION = 12
+const val VERSION = 13
 private const val PREVIOUS = "previous_providers"
 
 internal fun toast(context: Context, message: String) =
@@ -505,7 +505,6 @@ private fun showLogs(context: Context, store: Store) {
             val color = when {
                 logLevel(message) == 'E' -> RED
                 logLevel(message) == 'W' -> AMBER
-                message.startsWith("AI") -> ACCENT_LIGHT
                 message.startsWith("DONE") || message.startsWith("SOURCES") -> GREEN
                 else -> WHITE
             }
