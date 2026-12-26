@@ -124,7 +124,7 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
                         use(change(old, progress + low).copy(name = name))
                     }
                     override fun onStartTrackingTouch(bar: SeekBar) {}
-                    override fun onStopTrackingTouch(bar: SeekBar) {}
+                    override fun onStopTrackingTouch(bar: SeekBar) { content.post { build() } }
                 })
             })
         }
@@ -192,7 +192,11 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
                 askText(context, "Paste the AI reply", "", "{\"name\": ...}", 6, "Apply") { reply ->
                     val look = parseLook(reply)
                     if (look == null) toast(context, "No filter settings found in that text")
-                    else { use(look); build() }
+                    else {
+                        val used = store.savedLooks.any { it.name.equals(look.name, true) }
+                        use(if (used) look.copy(name = "${look.name.take(20)} new") else look)
+                        build()
+                    }
                     look != null
                 }
             }

@@ -47,7 +47,12 @@ Code is in `Blood/src/main/kotlin/com/example/`.
 | File | What it does |
 |---|---|
 | Blood.kt | Plugin entry, home page, search, AI search, title page, episode merge, source loading |
-| Ui.kt | All settings and log screens. Holds `VERSION` |
+| Ui.kt | Main menu, other settings and log screens. Holds `VERSION` |
+| FilterUi.kt | Video filter screen |
+| HomeUi.kt | Home rows screen |
+| HomeRows.kt | Ready-made rows, watch history for AI |
+| Looks.kt | Saved filters, sharpening, Ask AI prompt and reply reading |
+| PlayerButton.kt | Filter button and panel in the player |
 | Database.kt | Cinemeta and Kitsu: search, home rows, details, AI title lookup |
 | Finder.kt | Finds a database title/episode on one provider (10 min page cache) |
 | Titles.kt | Pure logic: normalize, clean titles, detect language, merge episodes, season names |
@@ -75,6 +80,10 @@ Other: `Blood/build.gradle.kts` (version, description), `build.gradle.kts` + `se
 - Release: raise `version` in `Blood/build.gradle.kts` AND `VERSION` in `Ui.kt` (must match).
 - Install URL: https://raw.githubusercontent.com/Nahsor1234/med/main/repo.json
 - There are no automated tests. Testing = CI build + manual test on the phone.
+
+## v11 (branch `v11`)
+- Night filter removed. New: Clear, Cinema, Anime, Bright; warmth, tint, sharpness (Android 13+, experimental).
+- Home rows: all can be added, removed, reordered. History switch is off by default.
 
 ## Current status (checked 2026-12-26)
 - Version **10** (PR #3). CI passed.
@@ -106,7 +115,7 @@ Other: `Blood/build.gradle.kts` (version, description), `build.gradle.kts` + `se
 | Task | AI | Files | Status |
 |---|---|---|---|
 | v10 (owner approved) | Claude (Sonnet 5.6) | `Blood/` | Merged and published (PR #3), CI passed. Not tested on a phone |
-| v11 (owner approved, rows from Cinemeta/Kitsu): new filters, custom and saved filters, Ask AI prompt + paste, player Filter button, better preview, manageable Home rows, optional watch history | Claude (Sonnet 5.6) | `Blood/` | In progress on branch `v11` |
+| v11 (owner approved, rows from Cinemeta/Kitsu): new filters, custom and saved filters, Ask AI prompt + paste, player Filter button, better preview, manageable Home rows, optional watch history | Claude (Sonnet 5.6) | `Blood/` | PR #4 open, CI passed. Not merged, not tested on a phone |
 | Phone test of v10 | owner | none | Owner reported the colour filter works |
 
 Facts from CloudStream v4.9.1 source:
@@ -125,3 +134,4 @@ Facts from CloudStream v4.9.1 source:
 | 2026-12-26 | not recorded | 9 | `e3a60d9` (PR #2) | Renamed to Blood, home page, thinking levels, readable AI stream, filter recheck, crimson theme, PR build check |
 | 2026-12-26 | Claude (Sonnet 5.6) | 9 | this commit | Added memory.md (no code change) |
 | 2026-12-26 | Claude (Sonnet 5.6) | 10 | this commit | Video filter fix, grey grouped UI, filters, AI Home topics, per-use thinking, pin, old name removed |
+| 2026-12-26 | Claude (Sonnet 5.6) | 11 | PR #4 | Filters, saved filters, Ask AI, player button, preview, Home rows, watch history option |
