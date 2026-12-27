@@ -38,7 +38,7 @@ import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 
 private const val NAME = "Blood"
-const val VERSION = 20
+const val VERSION = 21
 private const val PREVIOUS = "previous_providers"
 
 internal fun toast(context: Context, message: String) =
@@ -214,13 +214,16 @@ private fun searchTab(context: Context, store: Store, content: LinearLayout, ref
         context.item(
             "AI search", if (aiReady) "${store.aiProvider}: type ai: in search" else "Not set up",
             if (aiReady) GREEN else AMBER, Icon.AI
-        ) { showAi(context, store) { refresh() } }
+        ) { showAi(context, store) { refresh() } },
+        context.item("Find extensions", "Install sources you do not have yet", GREY, Icon.BOLT) {
+            showExtensions(context) { refresh() }
+        }
     ))
 }
 
 private fun playbackTab(context: Context, store: Store, content: LinearLayout, refresh: () -> Unit) {
     fun quality(value: Int) = if (value == 0) "Any" else "${value}p and up"
-    content.group(null, listOf(
+    content.group("Sources", listOf(
         context.item("Language", languageText(store)) { showLanguage(context, store) { refresh() } },
         context.item("Minimum quality", quality(store.minQuality)) {
             val values = listOf(0, 480, 720, 1080, 2160)

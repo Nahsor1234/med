@@ -183,7 +183,7 @@ class Store(context: Context) {
     var savedLooks: List<Look>
         get() = runCatching {
             val a = JSONArray(settings.getString("saved_looks", "[]"))
-            a.objects().map { lookFrom(it) }
+            a.objects().map { own(lookFrom(it)) }
         }.getOrDefault(emptyList())
         set(value) {
             val a = JSONArray()
@@ -191,17 +191,28 @@ class Store(context: Context) {
             settings.edit().putString("saved_looks", a.toString()).apply()
         }
 
+    /** A saved filter must not be taken for a built-in one of the same name. */
+    private fun own(look: Look): Look {
+        val preset = PRESETS.firstOrNull { it.name.equals(look.name, true) }
+        return if (preset == null || preset == look) look else look.copy(name = "${look.name} (mine)")
+    }
+
+    private fun own(look: SoundLook): SoundLook {
+        val preset = SOUND_PRESETS.firstOrNull { it.name.equals(look.name, true) }
+        return if (preset == null || preset == look) look else look.copy(name = "${look.name} (mine)")
+    }
+
     // ---- sound filters ----
 
     var soundLook: SoundLook
-        get() = runCatching { soundFrom(JSONObject(settings.getString("sound", "").orEmpty())) }
+        get() = runCatching { own(soundFrom(JSONObject(settings.getString("sound", "").orEmpty()))) }
             .getOrDefault(SOUND_PRESETS.first())
         set(value) = settings.edit().putString("sound", value.json().toString()).apply()
 
     var savedSounds: List<SoundLook>
         get() = runCatching {
             val a = JSONArray(settings.getString("saved_sounds", "[]"))
-            List(a.length()) { soundFrom(a.getJSONObject(it)) }
+            List(a.length()) { own(soundFrom(a.getJSONObject(it))) }
         }.getOrDefault(emptyList())
         set(value) {
             val a = JSONArray()
