@@ -8,6 +8,29 @@ No more cluttered search results, unnecessarily complicated searches, or settlin
 
 ---
 
+## 🚀 Installation
+
+1. Open **CloudStream** and go to **Settings**.
+2. Tap **Extensions**, then select **Add repository**.
+3. Enter the repository URL or short code:
+
+   **Repository URL:**
+   ```text
+   https://raw.githubusercontent.com/Nahsor1234/med/main/repo.json
+   ```
+
+   **Short code:**
+   ```text
+   nahsor
+   ```
+
+4. Confirm to add the repository.
+5. Find **Blood** in the repository and tap **Install**.
+
+**Blood does not provide video sources itself.** To open Blood's settings, tap the settings icon next to Blood in the extensions list.
+
+---
+
 ## ✨ Why Blood?
 
 CloudStream is flexible, but discovering content and personalizing your experience can sometimes feel unnecessarily complicated.
@@ -159,22 +182,6 @@ AI can be used for:
 - Audio filter creation
 
 **You control the AI provider and API key.** AI features require your own API key.
-
----
-
-## 🚀 Installation
-
-1. Open **Settings → Extensions → Add repository** in CloudStream.
-2. Paste the repository URL:
-
-```text
-https://raw.githubusercontent.com/Nahsor1234/med/main/repo.json
-```
-
-3. Install **Blood**.
-4. Install compatible source extensions separately.
-
-To open Blood's settings, tap the settings icon next to Blood in the extensions list.
 
 ---
 
