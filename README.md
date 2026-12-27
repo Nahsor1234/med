@@ -1,56 +1,222 @@
-# Blood
+# 🩸 Blood
 
-A CloudStream extension for clean title search, sources in your preferred language, and player filters.
+### Smarter search. Better personalization. More control.
 
-**Made by Nahsor with the help of AI.**
+Blood is a CloudStream extension designed to improve content discovery, organize your home screen, and give you greater control over your video and audio experience.
 
-## Features
+No more cluttered search results, unnecessarily complicated searches, or settling for picture settings that don't suit your screen.
 
-**Search and sources**
-- Whole-word title matching with one card per title, using Cinemeta and Kitsu.
-- Sources come from the other extensions installed in CloudStream.
-- Preferred language first or only: Hindi, English, Tamil, Telugu or Japanese, with flags on source names.
-- Source settings: minimum quality, hide camera copies, hide torrents, links per provider.
-- The next episode tries to stay on the same source.
-- Find and install more extensions from your added repositories.
+---
 
-**Home**
-- Trending, top and genre rows for movies, series and anime.
-- AI rows, including "Recommended for you". Add, remove and reorder any row.
+## ✨ Why Blood?
 
-**AI (optional, needs your own API key)**
-- Search in plain words: `ai: romantic school anime like Toradora`
-- Gemini, OpenAI, Claude, OpenRouter, Groq or a custom HTTPS provider.
+CloudStream is flexible, but discovering content and personalizing your experience can sometimes feel unnecessarily complicated.
 
-**Video and sound filters**
-- Built-in presets, your own sliders and saved filters.
-- Ask an AI to make a filter, or paste a reply from any AI.
-- Change filters from the **Filter** button in the player.
+Blood brings several useful improvements together:
 
-**Other**
-- Backup and restore of settings.
-- Live logs for finding problems.
+- 🔍 **Find content more intelligently**
+- 🌐 **Prioritize your preferred language**
+- 📺 **Filter sources according to your preferences**
+- 🏠 **Organize your home screen your way**
+- 🎨 **Customize video colors and picture settings**
+- 🎧 **Adjust audio to your preference**
+- 🤖 **Generate custom filters using AI**
+- 💾 **Back up and restore your settings**
 
-## Install
-1. In CloudStream, open **Settings → Extensions → Add repository**.
-2. Paste `https://raw.githubusercontent.com/Nahsor1234/med/main/repo.json`
+---
+
+## 🔍 Smarter Search & Content Discovery
+
+### AI Search
+
+Don't remember the exact title? Describe what you're looking for instead.
+
+**Example:**
+
+```text
+ai: romantic school anime like Toradora
+```
+
+AI Search understands natural-language queries, making it easier to discover content without knowing its exact name.
+
+### Smart Title Matching
+
+- Uses whole-word title matching.
+- Combines metadata from Cinemeta and Kitsu.
+- Displays one card per matched title.
+- Reduces duplicate and irrelevant search results.
+
+### 🌐 Language Preferences
+
+Filter sources by the languages you want to see at the top, such as English, Hindi, Japanese, Tamil, Telugu and others.
+
+**Supported languages depend on the providers and sources available.** Blood prioritizes the languages you select rather than limiting you to a fixed list.
+
+Choose between prioritizing your preferred languages or attempting to display only matching sources. Language flags help identify available sources quickly.
+
+---
+
+## 📺 Better Source Management
+
+Spend less time sorting through unwanted results.
+
+- **Minimum quality:** Hide sources below your selected quality.
+- **Hide camera copies:** Remove unwanted low-quality recordings.
+- **Hide torrents:** Control whether torrent sources appear.
+- **Links per provider:** Limit unnecessary results from individual providers.
+- **Language flags:** Quickly identify the language of a source.
+- **Same-source continuation:** Attempt to continue with the same source for the next episode.
+- **Extension management:** Find and install more extensions from your added repositories.
+
+Blood uses compatible source extensions already installed in CloudStream.
+
+---
+
+## 🏠 Your Home Screen, Your Rules
+
+Stop using a home screen that doesn't match your preferences.
+
+### Content rows
+
+Explore rows such as:
+
+- Trending movies and series
+- Top-rated content
+- Genre-based recommendations
+- Anime
+- AI-powered recommendations
+- Recommended for you
+
+### Personalization
+
+- ➕ Add content rows
+- ➖ Remove unwanted rows
+- ↕️ Rearrange rows
+- 🤖 Add AI-powered recommendations
+
+You decide what appears on your home screen and in what order.
+
+---
+
+## 🎨 Video Filters & Picture Customization
+
+Different screens and personal preferences require different picture settings.
+
+Blood gives you access to:
+
+- Built-in video filter presets
+- Manual picture adjustment sliders
+- Custom saved filters
+- AI-generated filters
+- Filter controls directly inside the player
+
+Adjust settings such as brightness, contrast, saturation and other available picture controls without relying entirely on the display's default appearance.
+
+### 🤖 AI Filter Creation
+
+Not sure which settings to use?
+
+Describe the visual result you want and let AI generate a filter configuration.
+
+You can also paste a configuration generated by an external AI assistant.
+
+---
+
+## 🎧 Audio Filters & Sound Personalization
+
+Customize how audio sounds on your device.
+
+- Built-in audio presets
+- Equalization controls
+- Custom saved filters
+- AI-assisted filter creation
+- Volume-evening support on compatible Android devices
+
+Whether you prefer clearer dialogue, a different tonal balance or a personalized audio preset, Blood provides additional sound customization options.
+
+**Note:** These use Android audio effects and are not Dolby processing.
+
+---
+
+## 🤖 Optional AI Integration
+
+Blood supports multiple AI providers:
+
+| Provider | Support |
+|---|---|
+| Google Gemini | Supported |
+| OpenAI | Supported |
+| Anthropic Claude | Supported |
+| OpenRouter | Supported |
+| Groq | Supported |
+| Custom HTTPS provider | Supported |
+
+AI can be used for:
+
+- Natural-language search
+- Personalized recommendations
+- Video filter creation
+- Audio filter creation
+
+**You control the AI provider and API key.** AI features require your own API key.
+
+---
+
+## 🚀 Installation
+
+1. Open **Settings → Extensions → Add repository** in CloudStream.
+2. Paste the repository URL:
+
+```text
+https://raw.githubusercontent.com/Nahsor1234/med/main/repo.json
+```
+
 3. Install **Blood**.
-4. Install some source extensions too. Blood does not provide video itself.
+4. Install compatible source extensions separately.
 
 To open Blood's settings, tap the settings icon next to Blood in the extensions list.
 
-## Good to know
-- Built and used with CloudStream 4.9.1 on Android.
-- The player button, filters, same-source and extension installing are unofficial: a CloudStream
-  update can break them, and support differs between phones.
-- Some colour controls need Android 13 or newer, and "Even out volume" needs Android 9 or newer.
-- The sound presets are Android audio effects, not Dolby.
-- "Only" language mode is not fully strict: other languages can show if none is found in time.
+---
 
-## Privacy
-- Your API key is stored on your phone and sent only to the AI provider you choose. It is not backed up.
-- Watch history is sent to the AI only if you turn that on.
+## 💾 Backup, Restore & Troubleshooting
 
-## Disclaimer
-Blood hosts no video. It shows links found by other extensions, which are made by other people.
-Check them before installing, and follow the laws where you live.
+- Back up your personalized settings.
+- Restore settings when needed.
+- Access live logs to diagnose problems.
+- Manage Blood's configuration from its extension settings.
+
+API keys are excluded from backups.
+
+---
+
+## 🔒 Privacy
+
+- API keys are stored on your device.
+- API requests are sent only to your selected AI provider.
+- Watch history is shared with AI only when explicitly enabled.
+- API keys are not included in backups.
+
+---
+
+## ⚙️ Compatibility & Limitations
+
+- Built and used with CloudStream **4.9.1 on Android**.
+- Some picture controls require Android 13 or newer.
+- Volume evening requires Android 9 or newer.
+- Audio effects can vary between devices.
+- Player integration, filters, same-source continuation and extension installation are unofficial features that may break after CloudStream updates.
+- Strict language filtering may still display alternatives if a preferred-language source is not found in time.
+
+---
+
+## ⚠️ Disclaimer
+
+Blood does not host or provide video content. It displays links found by other installed extensions, which are developed by third parties.
+
+Review extensions before installing them and ensure that your usage complies with applicable laws and copyright requirements.
+
+---
+
+## 👨‍💻 Developer
+
+Developed by **Nahsor** with AI-assisted development.
