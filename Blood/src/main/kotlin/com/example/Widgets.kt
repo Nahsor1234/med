@@ -15,7 +15,9 @@ import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.Window
@@ -293,8 +295,26 @@ internal fun Context.input(value: String, hint: String, secret: Boolean = false,
 internal fun choose(context: Context, title: String, choices: List<String>, current: String, pick: (String) -> Unit) {
     val content = context.column()
     var dialog: Dialog? = null
+    val list = context.column()
+    // Long lists, such as AI models, get a search box
+    if (choices.size > 12) {
+        val search = context.input("", "Search")
+        content.addSpaced(search, 0)
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                val words = s.toString().trim().lowercase().split(Regex("\\s+"))
+                choices.forEachIndexed { index, choice ->
+                    val match = words.all { choice.lowercase().contains(it) }
+                    list.getChildAt(index).visibility = if (match) View.VISIBLE else View.GONE
+                }
+            }
+        })
+    }
+    content.addSpaced(list, 0)
     choices.forEach { choice ->
-        content.addSpaced(context.label(choice, 16f, bold = choice == current).apply {
+        list.addSpaced(context.label(choice, 16f, bold = choice == current).apply {
             background = context.rounded(if (choice == current) ACCENT else CARD)
             setPadding(context.dp(16), context.dp(12), context.dp(16), context.dp(12))
             isClickable = true

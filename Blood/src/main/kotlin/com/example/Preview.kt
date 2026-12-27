@@ -33,7 +33,7 @@ class FilterPreview(context: Context) : View(context) {
     }
     private var split = 0.5f
 
-    fun setPicture(bitmap: Bitmap) {
+    fun setPicture(bitmap: Bitmap?) {
         picture = bitmap
         invalidate()
     }

@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.ColorStateList
+import android.os.Build
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.SeekBar
@@ -155,7 +156,7 @@ internal fun showSound(context: Context, store: Store, saved: () -> Unit) {
             }
             else -> if (builtIn) {
                 content.addSpaced(context.label("Built-in sounds cannot be changed.", 13f, GREY), 12)
-                content.group(null, listOf(context.item("Make a new one from this", "Unlocks the sliders") {
+                content.group(null, listOf(context.item("Make a new one from ${current.name}", "Unlocks the sliders") {
                     use(current.copy(name = EDITED))
                     build()
                 }))
@@ -180,12 +181,24 @@ internal fun showSound(context: Context, store: Store, saved: () -> Unit) {
                         })
                     })
                 }
-                slider("Bass", -10, 10, current.bass) { look, v -> look.copy(bass = v) }
-                slider("Voice", -10, 10, current.voice) { look, v -> look.copy(voice = v) }
-                slider("Treble", -10, 10, current.treble) { look, v -> look.copy(treble = v) }
+                content.section("Equaliser")
+                listOf("60 Hz (deep bass)", "230 Hz (bass)", "910 Hz (voice)", "3.6 kHz (clarity)", "14 kHz (treble)")
+                    .forEachIndexed { index, name ->
+                        slider(name, -10, 10, current.bands.getOrElse(index) { 0 }) { look, v ->
+                            look.copy(bands = look.bands.toMutableList().also { it[index] = v })
+                        }
+                    }
+                content.section("Effects")
                 slider("Bass boost", 0, 100, current.boost) { look, v -> look.copy(boost = v) }
                 slider("Surround", 0, 100, current.surround) { look, v -> look.copy(surround = v) }
-                slider("Hall echo", 0, 100, current.hall) { look, v -> look.copy(hall = v) }
+                slider("Echo", 0, 100, current.hall) { look, v -> look.copy(hall = v) }
+                content.group(null, listOf(context.item("Echo type", ROOMS[current.room - 1]) {
+                    choose(context, "Echo type", ROOMS, ROOMS[current.room - 1]) {
+                        use(store.soundLook.copy(room = ROOMS.indexOf(it) + 1))
+                        build()
+                    }
+                }))
+                if (Build.VERSION.SDK_INT >= 28) slider("Even out volume", 0, 100, current.even) { look, v -> look.copy(even = v) }
                 content.group(null, listOfNotNull(
                     context.item("Save as new", "Keep the sliders under a name") {
                         askText(context, "Save sound", "", "My sound", 1, "Save") { save(store.soundLook, it, null) }

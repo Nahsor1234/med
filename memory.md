@@ -59,6 +59,7 @@ Code is in `Blood/src/main/kotlin/com/example/`.
 | Ui.kt | Tabs, other settings pages and logs. Holds `VERSION` |
 | FilterUi.kt | Video filter screen |
 | HomeUi.kt | Home tab |
+| Extensions.kt | Find and install extensions from added repositories |
 | SoundMath.kt, SoundFilter.kt, SoundUi.kt | Sound presets, audio effects, sound filter page |
 | Backup.kt | Backup and restore |
 | HomeRows.kt | Ready-made rows, watch history for AI |
@@ -144,3 +145,4 @@ Facts from CloudStream v4.9.1 source:
 | 2026-12-27 | 18 | Speed and cleanup, first unit tests |
 | 2026-12-27 | 19 | UI and navigation redesign |
 | 2026-12-27 | 20 | Sound filter, backup/restore, filter page changes, random preview |
+| 2026-12-27 | 21 | Find extensions (installs from added repos, asks first), model search, five equaliser bands, echo type, volume evening, more presets, bigger preview, Sources header. Not tested on a phone |
