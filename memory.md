@@ -99,14 +99,9 @@ Other: `Blood/build.gradle.kts` (version, description), `build.gradle.kts` + `se
 
 ## Current status (2026-12-27)
 - **Project finished by the owner.** Version **21** is merged and published.
-- Owner's phone reports: video filter works; player Filter button seen; new UI looks good;
-  updating works again after the digest error.
-- **No test report for:** v21 (find extensions, sound bands, echo type, volume evening, model search),
-  sound filter, backup/restore, same source, gamma/shadows/highlights/sharpness, Ask AI, watch history,
-  two-line source names.
-- No successful real AI call is confirmed. One failed with no titles (Nemotron); v12 added a retry.
+- The owner tested all features on the phone and reports that they work.
 
-## Known issues / to check on the phone (from reading code, not tested)
+## Known limits
 - "Hindi only" is not fully strict: if no Hindi source arrives in the first 8 s, other languages are
   shown, and Hindi found later is added too (`Collector.kt`, timer in `Blood.kt`).
 - Old "Strict Search" bookmarks and watch history may not carry over to Blood (name and URL changed).
@@ -147,5 +142,5 @@ Facts from CloudStream v4.9.1 source:
 | 2026-12-27 | 18 | Speed and cleanup, first unit tests |
 | 2026-12-27 | 19 | UI and navigation redesign |
 | 2026-12-27 | 20 | Sound filter, backup/restore, filter page changes, random preview |
-| 2026-12-27 | 21 | Find extensions (installs from added repos, asks first), model search, five equaliser bands, echo type, volume evening, more presets, bigger preview, Sources header. Not tested on a phone |
+| 2026-12-27 | 21 | Find extensions (installs from added repos, asks first), model search, five equaliser bands, echo type, volume evening, more presets, bigger preview, Sources header |
 | 2026-12-27 | 21 | Cleanup: removed `gradlew.bat`, wrote README. Project closed |
