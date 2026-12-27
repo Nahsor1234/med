@@ -84,7 +84,8 @@ Code is in `Blood/src/main/kotlin/com/example/`.
 
 Other: `Blood/build.gradle.kts` (version, description), `build.gradle.kts` + `settings.gradle.kts`
 (shared build setup; every folder with a build.gradle.kts is a module), `repo.json` (repo entry point),
-`.github/workflows/build.yml` (CI), `README.md`.
+`.github/workflows/build.yml` (CI), `README.md`, `preview.jpg` (filter preview, downloaded by the app).
+`gradlew.bat` was removed (Windows only).
 
 ## Build, test, release
 - CI (GitHub Actions) runs `./gradlew make makePluginsJson` with Java 17.
@@ -97,11 +98,12 @@ Other: `Blood/build.gradle.kts` (version, description), `build.gradle.kts` + `se
 - CI also runs unit tests (`Blood/src/test/`, pure logic only). The rest needs a manual test on the phone.
 
 ## Current status (2026-12-27)
-- Version **20** is merged and published. The owner is happy and stops here until something is needed.
-- Owner's phone reports: video filter works; player Filter button seen; new UI (v19) looks good;
+- **Project finished by the owner.** Version **21** is merged and published.
+- Owner's phone reports: video filter works; player Filter button seen; new UI looks good;
   updating works again after the digest error.
-- **No test report for:** sound filter, backup/restore, same source, gamma/shadows/highlights/sharpness,
-  Ask AI, watch history, two-line source names.
+- **No test report for:** v21 (find extensions, sound bands, echo type, volume evening, model search),
+  sound filter, backup/restore, same source, gamma/shadows/highlights/sharpness, Ask AI, watch history,
+  two-line source names.
 - No successful real AI call is confirmed. One failed with no titles (Nemotron); v12 added a retry.
 
 ## Known issues / to check on the phone (from reading code, not tested)
@@ -146,3 +148,4 @@ Facts from CloudStream v4.9.1 source:
 | 2026-12-27 | 19 | UI and navigation redesign |
 | 2026-12-27 | 20 | Sound filter, backup/restore, filter page changes, random preview |
 | 2026-12-27 | 21 | Find extensions (installs from added repos, asks first), model search, five equaliser bands, echo type, volume evening, more presets, bigger preview, Sources header. Not tested on a phone |
+| 2026-12-27 | 21 | Cleanup: removed `gradlew.bat`, wrote README. Project closed |
