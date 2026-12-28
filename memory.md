@@ -62,6 +62,7 @@ Code is in `Blood/src/main/kotlin/com/example/`.
 | Extensions.kt | Find and install extensions from added repositories |
 | SoundMath.kt, SoundFilter.kt, SoundUi.kt | Sound presets, audio effects, sound filter page |
 | Backup.kt | Backup and restore |
+| Sliders.kt, SoundPreview.kt | Adjust page cards; sound sample and curve |
 | HomeRows.kt | Ready-made rows, watch history for AI |
 | Looks.kt | Saved filters, shader, Ask AI prompt and reply reading |
 | SameSource.kt | Keeps the next episode on the same source |
@@ -144,3 +145,4 @@ Facts from CloudStream v4.9.1 source:
 | 2026-12-27 | 20 | Sound filter, backup/restore, filter page changes, random preview |
 | 2026-12-27 | 21 | Find extensions (installs from added repos, asks first), model search, five equaliser bands, echo type, volume evening, more presets, bigger preview, Sources header |
 | 2026-12-27 | 21 | Cleanup: removed `gradlew.bat`, wrote README. Project closed |
+| 2026-12-28 | 22 | Owner asked: stronger sound presets, clearer Adjust pages, sound preview in settings, no "Make a new one" button. Not tested on a phone |
