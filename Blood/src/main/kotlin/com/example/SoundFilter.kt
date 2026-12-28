@@ -53,6 +53,59 @@ Reply with only this JSON, no other text:
 {"name": "short name", "bands": [0, 0, 0, 0, 0], "boost": 0, "surround": 0, "hall": 0, "room": 5, "even": 0}
 """.trimIndent()
 
+/** Creates and switches on the effects of [look] for one audio session. */
+internal fun soundEffects(id: Int, look: SoundLook, sendEcho: (Int, Float) -> Unit): List<AudioEffect> {
+    val effects = ArrayList<AudioEffect>()
+
+    // One effect a phone does not support must not stop the others
+    fun add(what: String, make: () -> AudioEffect) {
+        try {
+            effects.add(make().also { it.enabled = true })
+        } catch (e: Throwable) {
+            BloodLog.add("SOUND $what not available: ${e.javaClass.simpleName}")
+        }
+    }
+
+    add("equaliser") {
+        Equalizer(0, id).also { equaliser ->
+            val range = equaliser.bandLevelRange
+            for (band in 0 until equaliser.numberOfBands) {
+                val hertz = equaliser.getCenterFreq(band.toShort()) / 1000
+                val level = (look.gainAt(hertz) * 100).coerceIn(range[0].toInt(), range[1].toInt())
+                equaliser.setBandLevel(band.toShort(), level.toShort())
+            }
+        }
+    }
+    if (look.boost > 0) add("bass boost") {
+        BassBoost(0, id).also { it.setStrength((look.boost * 10).toShort()) }
+    }
+    if (look.surround > 0) add("surround") {
+        Virtualizer(0, id).also { it.setStrength((look.surround * 10).toShort()) }
+    }
+    if (look.hall > 0) add("hall") {
+        // An echo is an "auxiliary" effect: the player sends part of its sound to it
+        PresetReverb(1, 0).also {
+            it.preset = look.room.toShort()
+            sendEcho(it.id, look.hall / 100f)
+        }
+    }
+    if (look.even > 0 && Build.VERSION.SDK_INT >= 28) add("volume evening") { evening(id, look.even) }
+    return effects
+}
+
+/** A compressor: loud parts are turned down and everything is raised a little. */
+@android.annotation.TargetApi(28)
+private fun evening(id: Int, amount: Int): AudioEffect {
+    val config = DynamicsProcessing.Config.Builder(
+        DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2, false, 0, true, 1, false, 0, true
+    ).build()
+    return DynamicsProcessing(0, id, config).also {
+        it.setMbcBandAllChannelsTo(0, DynamicsProcessing.MbcBand(
+            true, 20000f, 10f, 150f, 1f + amount / 25f, -30f, 6f, -90f, 1f, 0f, amount / 12f
+        ))
+    }
+}
+
 /** Follows the playing audio session. All calls are made on the main thread. */
 object SoundFilter {
     private val effects = ArrayList<AudioEffect>()
@@ -72,31 +125,10 @@ object SoundFilter {
         player = WeakReference(current)
         if (look.changesNothing) return
 
-        add("equaliser") {
-            Equalizer(0, id).also { equaliser ->
-                val range = equaliser.bandLevelRange
-                for (band in 0 until equaliser.numberOfBands) {
-                    val hertz = equaliser.getCenterFreq(band.toShort()) / 1000
-                    val level = (look.gainAt(hertz) * 100).coerceIn(range[0].toInt(), range[1].toInt())
-                    equaliser.setBandLevel(band.toShort(), level.toShort())
-                }
-            }
-        }
-        if (look.boost > 0) add("bass boost") {
-            BassBoost(0, id).also { it.setStrength((look.boost * 10).toShort()) }
-        }
-        if (look.surround > 0) add("surround") {
-            Virtualizer(0, id).also { it.setStrength((look.surround * 10).toShort()) }
-        }
-        if (look.hall > 0) add("hall") {
-            // An echo is an "auxiliary" effect: the player sends part of its sound to it
-            PresetReverb(1, 0).also {
-                it.preset = look.room.toShort()
-                sendTo(current, it.id, look.hall / 100f)
-                usesAux = true
-            }
-        }
-        if (look.even > 0 && Build.VERSION.SDK_INT >= 28) add("volume evening") { evening(id, look.even) }
+        effects.addAll(soundEffects(id, look) { effect, level ->
+            sendTo(current, effect, level)
+            usesAux = true
+        })
         BloodLog.add("SOUND filter ${look.name}: ${effects.size} effects on")
     }
 
@@ -119,19 +151,6 @@ object SoundFilter {
         applied = null
     }
 
-    /** A compressor: loud parts are turned down and everything is raised a little. */
-    @android.annotation.TargetApi(28)
-    private fun evening(id: Int, amount: Int): AudioEffect {
-        val config = DynamicsProcessing.Config.Builder(
-            DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2, false, 0, true, 1, false, 0, true
-        ).build()
-        return DynamicsProcessing(0, id, config).also {
-            it.setMbcBandAllChannelsTo(0, DynamicsProcessing.MbcBand(
-                true, 20000f, 10f, 150f, 1f + amount / 25f, -30f, 6f, -90f, 1f, 0f, amount / 12f
-            ))
-        }
-    }
-
     private fun exoPlayer(target: Any) =
         Class.forName("androidx.media3.exoplayer.ExoPlayer", false, target.javaClass.classLoader)
 
@@ -140,14 +159,5 @@ object SoundFilter {
         val value = info.getConstructor(Int::class.javaPrimitiveType, Float::class.javaPrimitiveType)
             .newInstance(effect, level)
         exoPlayer(target).getMethod("setAuxEffectInfo", info).invoke(target, value)
-    }
-
-    // One effect a phone does not support must not stop the others
-    private fun add(what: String, make: () -> AudioEffect) {
-        try {
-            effects.add(make().also { it.enabled = true })
-        } catch (e: Throwable) {
-            BloodLog.add("SOUND $what not available: ${e.javaClass.simpleName}")
-        }
     }
 }

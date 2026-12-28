@@ -5,7 +5,6 @@ import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ColorMatrix
@@ -14,7 +13,6 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.SeekBar
 import com.lagradost.cloudstream3.app
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -213,51 +211,39 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
 
         content.addSpaced(context.label("In use: ${current.name}", 12.5f, GREY), 8)
 
-        fun slider(title: String, low: Int, high: Int, value: Int, change: (Look, Int) -> Look) {
-            val text = context.label("$title: $value", 14f, bold = true)
-            content.addSpaced(text, 14)
-            content.addSpaced(SeekBar(context).apply {
-                max = high - low
-                progress = value - low
-                progressTintList = ColorStateList.valueOf(ACCENT)
-                thumbTintList = ColorStateList.valueOf(ACCENT)
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
-                        if (!fromUser) return
-                        text.text = "$title: ${progress + low}"
-                        // A built-in filter is never changed; a saved one keeps its name until "Save"
-                        val old = store.look
-                        val name = if (PRESETS.any { it.name == old.name }) EDITED else old.name
-                        use(change(old, progress + low).copy(name = name), dragging = true)
-                    }
-                    override fun onStartTrackingTouch(bar: SeekBar) {}
-                    override fun onStopTrackingTouch(bar: SeekBar) {
-                        VideoFilter.update(store)
-                        content.post { build() }
-                    }
-                })
-            })
-        }
-        val builtIn = PRESETS.any { it.name == current.name }
-        if (section == "Adjust" && builtIn) {
-            content.addSpaced(context.label("Built-in filters cannot be changed.", 13f, GREY), 12)
-            content.group(null, listOf(context.item("Make a new one from ${current.name}", "Unlocks the sliders") {
-                use(current.copy(name = EDITED))
+        if (section == "Adjust") {
+            // Moving a slider of a built-in filter starts a copy; the built-in stays as it is
+            fun edited(change: (Look) -> Look): Look {
+                val old = store.look
+                val name = if (PRESETS.any { it.name == old.name }) EDITED else old.name
+                return change(old).copy(name = name)
+            }
+            fun LinearLayout.row(
+                name: String, hint: String, low: Int, high: Int, value: Int,
+                format: (Int) -> String, change: (Look, Int) -> Look
+            ) = sliderRow(name, hint, low, high, value, format,
+                { v -> use(edited { change(it, v) }) },
+                { _ -> content.post { build() } })
+
+            val light = content.sliderCard("Light")
+            light.row("Brightness", "The whole picture lighter or darker", -50, 50, current.brightness, ::signed) { look, v -> look.copy(brightness = v) }
+            light.row("Contrast", "Difference between dark and light", 50, 150, current.contrast, { "$it%" }) { look, v -> look.copy(contrast = v) }
+            if (canEnhance) {
+                light.row("Gamma", "Middle tones; black and white stay", 50, 150, current.gamma, { "$it%" }) { look, v -> look.copy(gamma = v) }
+                light.row("Shadows", "Detail in dark scenes", -50, 50, current.shadows, ::signed) { look, v -> look.copy(shadows = v) }
+                light.row("Highlights", "Very bright areas", -50, 50, current.highlights, ::signed) { look, v -> look.copy(highlights = v) }
+            }
+            val colour = content.sliderCard("Colour")
+            colour.row("Colour strength", "0% is black and white", 0, 200, current.saturation, { "$it%" }) { look, v -> look.copy(saturation = v) }
+            colour.row("Warmth", "Left is blue, right is orange", -50, 50, current.warmth, ::signed) { look, v -> look.copy(warmth = v) }
+            colour.row("Tint", "Left is pink, right is green", -50, 50, current.tint, ::signed) { look, v -> look.copy(tint = v) }
+            if (canEnhance) {
+                content.sliderCard("Detail").row("Sharpness", "Crisper edges", 0, 100, current.sharpness, { "$it%" }) { look, v -> look.copy(sharpness = v) }
+            } else content.addSpaced(context.label("Gamma, shadows, highlights and sharpness need Android 13 or newer.", 12.5f, GREY), 14)
+            content.group(null, listOf(context.item("Reset sliders", "Back to the original picture") {
+                use(edited { Look(it.name) })
                 build()
             }))
-        }
-        if (section == "Adjust" && !builtIn) {
-            slider("Brightness", -50, 50, current.brightness) { look, v -> look.copy(brightness = v) }
-            slider("Contrast", 50, 150, current.contrast) { look, v -> look.copy(contrast = v) }
-            slider("Colour strength", 0, 200, current.saturation) { look, v -> look.copy(saturation = v) }
-            slider("Warmth", -50, 50, current.warmth) { look, v -> look.copy(warmth = v) }
-            slider("Tint", -50, 50, current.tint) { look, v -> look.copy(tint = v) }
-            if (canEnhance) {
-                slider("Gamma", 50, 150, current.gamma) { look, v -> look.copy(gamma = v) }
-                slider("Shadows", -50, 50, current.shadows) { look, v -> look.copy(shadows = v) }
-                slider("Highlights", -50, 50, current.highlights) { look, v -> look.copy(highlights = v) }
-                slider("Sharpness", 0, 100, current.sharpness) { look, v -> look.copy(sharpness = v) }
-            } else content.addSpaced(context.label("Gamma, shadows, highlights and sharpness need Android 13 or newer.", 12.5f, GREY), 14)
         }
 
         val mine = store.savedLooks.firstOrNull { it.name == store.look.name }
@@ -280,7 +266,7 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
             }
             return false
         }
-        if (section == "Adjust" && !builtIn) content.group(null, listOfNotNull(
+        if (section == "Adjust") content.group(null, listOfNotNull(
             context.item("Save as new", "Keep the current sliders under a name") {
                 val name = store.look.name.takeIf { n -> n != EDITED && PRESETS.none { it.name == n } && mine == null }
                 askText(context, "Save filter", name.orEmpty(), "My filter", 1, "Save") { save(it, null) }

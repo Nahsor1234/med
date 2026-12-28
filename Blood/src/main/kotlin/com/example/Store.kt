@@ -205,8 +205,13 @@ class Store(context: Context) {
     // ---- sound filters ----
 
     var soundLook: SoundLook
-        get() = runCatching { own(soundFrom(JSONObject(settings.getString("sound", "").orEmpty()))) }
-            .getOrDefault(SOUND_PRESETS.first())
+        get() = runCatching {
+            val saved = soundFrom(JSONObject(settings.getString("sound", "").orEmpty()))
+            // A built-in sound follows the app's newest values, unless the user owns that name
+            val mine = JSONArray(settings.getString("saved_sounds", "[]"))
+            val owned = (0 until mine.length()).any { mine.getJSONObject(it).optString("name") == saved.name }
+            SOUND_PRESETS.firstOrNull { it.name == saved.name && !owned } ?: own(saved)
+        }.getOrDefault(SOUND_PRESETS.first())
         set(value) = settings.edit().putString("sound", value.json().toString()).apply()
 
     var savedSounds: List<SoundLook>
