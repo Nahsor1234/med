@@ -45,7 +45,7 @@ internal fun showSound(context: Context, store: Store, saved: () -> Unit) {
     var job: Job? = null
     val curve = CurveView(context)
     val play = context.label("\u25b6 Play sample", 13f, bold = true)
-    val preview = SoundPreview { on -> play.text = if (on) "\u25a0 Stop" else "\u25b6 Play sample" }
+    val preview = SoundPreview(context.applicationContext) { on -> play.text = if (on) "\u25a0 Stop" else "\u25b6 Play sample" }
 
     fun use(look: SoundLook) {
         store.soundLook = look
