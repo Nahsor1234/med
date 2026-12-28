@@ -26,6 +26,8 @@
    for the AI: saved picks show, new ones are fetched in the background, at most once a day.
 4. Play: installed providers are searched for that title/episode. Preferred language sources go out first.
 5. `ai: ...` search: the AI suggests titles; only titles found in the databases are shown.
+6. Subtitles come from the providers and are passed to the player unchanged (no filtering or sorting).
+   CloudStream's own online subtitle search is separate.
 
 ## Features
 - Source language: Hindi, English, Tamil, Telugu, Japanese ("only" / "first") or none. Default "Hindi only".
@@ -37,7 +39,8 @@
   The system prompt is the owner's text (AiText.kt); it is shown in detailed logs. `[]` means no match.
 - Video filters: locked presets, sliders for your own, saved filters (max 20). Gamma, shadows, highlights, sharpness need
   Android 13+ (shader). While on, the player moves from SurfaceView to TextureView (unofficial).
-- Sound filters (v20): Android audio effects, presets, own sliders, saved (max 20). Not real Dolby.
+- Sound filters (v20): Android audio effects, presets, own sliders, saved (max 20). Not real Dolby. Settings have an equaliser graph and a 20 s test loop
+  ("Play sample"), with "Hold for original".
 - Ask AI for either filter: uses the set-up AI and saves the result; also copy prompt and paste reply.
 - "Filter" button in the player (Colour / Sound). Preview picture: `preview.jpg` from the repo, or a
   random anime picture until "Default" is tapped.
@@ -99,9 +102,10 @@ Other: `Blood/build.gradle.kts` (version, description), `build.gradle.kts` + `se
 - Install URL: https://raw.githubusercontent.com/Nahsor1234/med/main/repo.json
 - CI also runs unit tests (`Blood/src/test/`, pure logic only). The rest needs a manual test on the phone.
 
-## Current status (2026-12-27)
-- **Project finished by the owner.** Version **21** is merged and published.
-- The owner tested all features on the phone and reports that they work.
+## Current status (2026-12-29)
+- Version **23** is merged and published (build `70c0c31`).
+- The owner reports that **all features and functions work perfectly** on the phone.
+- Nothing is in progress. Wait for the owner's next request.
 
 ## Known limits
 - "Hindi only" is not fully strict: if no Hindi source arrives in the first 8 s, other languages are
@@ -146,5 +150,5 @@ Facts from CloudStream v4.9.1 source:
 | 2026-12-27 | 20 | Sound filter, backup/restore, filter page changes, random preview |
 | 2026-12-27 | 21 | Find extensions (installs from added repos, asks first), model search, five equaliser bands, echo type, volume evening, more presets, bigger preview, Sources header |
 | 2026-12-27 | 21 | Cleanup: removed `gradlew.bat`, wrote README. Project closed |
-| 2026-12-28 | 22 | Owner asked: stronger sound presets, clearer Adjust pages, sound preview in settings, no "Make a new one" button. Not tested on a phone |
-| 2026-12-28 | 23 | Sound preview plays the owner-approved 20 s test loop; spoken line is `voice.mp3` (neural voice, LJSpeech model, public domain). Not tested on a phone |
+| 2026-12-28 | 22 | Owner asked: stronger sound presets, clearer Adjust pages, sound preview in settings, no "Make a new one" button |
+| 2026-12-28 | 23 | Sound preview plays the owner-approved 20 s test loop; spoken line is `voice.mp3` (neural voice, LJSpeech model, public domain) |
