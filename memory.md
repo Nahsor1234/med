@@ -128,7 +128,10 @@ Other: `Blood/build.gradle.kts` (version, description), `build.gradle.kts` + `se
 - To change the preview picture, also change its saved file name in `FilterUi.kt`, or phones keep the old one.
 
 ## Open tasks
-None.
+- v24 (branch `v24`, PR #18; CI tests and build passed; owner phone test pending): built-in filters/sounds can be deleted
+  (all but "Off") and restored (`hidden_looks`, `hidden_sounds`, in backups); Find extensions has type chips,
+  language and repository pickers, tick count and collapsed MegaRepo help. Not compiled locally.
+- Postponed by the owner: pinned search opens below Blood's row (CloudStream 4.9.1 inserts it above the view).
 
 Ideas offered, **not approved** (explain and wait first): strict "Hindi only", remember source after
 restart, sleep timer, filter per title. The owner said more features would not make a large difference.

@@ -7,7 +7,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.ColorStateList
 import android.text.Editable
+import android.text.TextUtils
 import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
 import android.widget.CheckBox
 import android.widget.LinearLayout
 import com.lagradost.cloudstream3.CommonActivity
@@ -26,6 +29,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.Locale
 
 private const val SHOWN = 60
 
@@ -77,46 +81,116 @@ private suspend fun install(activity: Activity, chosen: List<PluginWrapper>): In
 
 internal fun showExtensions(context: Context, saved: () -> Unit) {
     val content = context.column()
+    val filters = context.column()
     val list = context.column()
     val status = context.label("Reading your repositories\u2026", 13f, GREY)
     val search = context.input("", "Search extensions")
+    val clear = context.label("Clear ticks", 13f, ACCENT_LIGHT, true).apply {
+        setPadding(context.dp(12), context.dp(6), 0, context.dp(6))
+        isClickable = true
+        isFocusable = true
+    }
     val ticked = LinkedHashMap<String, PluginWrapper>()
     var all = emptyList<PluginWrapper>()
+    var kind = ALL_KINDS
+    var language: String? = null
+    var repository: String? = null
     var job: Job? = null
     var installing = false
+
+    fun languageName(code: String?): String =
+        if (code.isNullOrBlank()) "Not stated"
+        else Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH).ifBlank { code }
+
+    var count = 0
+    fun showCount() {
+        val shown = if (count > SHOWN) "$count found, showing $SHOWN" else "$count found"
+        status.text = if (ticked.isEmpty()) shown else "$shown \u00b7 ${ticked.size} ticked"
+        clear.visibility = if (ticked.isEmpty()) View.GONE else View.VISIBLE
+    }
 
     fun show() {
         list.removeAllViews()
         val text = search.text.toString().trim()
         val found = all.filter {
-            text.isEmpty() || it.plugin.name.contains(text, true) || it.repositoryData.name.contains(text, true)
+            (text.isEmpty() || it.plugin.name.contains(text, true) || it.repositoryData.name.contains(text, true)) &&
+                hasKind(it.plugin.tvTypes, kind) &&
+                (language == null || languageName(it.plugin.language) == language) &&
+                (repository == null || it.repositoryData.name == repository)
         }
-        status.text = if (found.size > SHOWN) "${found.size} found, showing $SHOWN. Search to narrow down."
-        else "${found.size} extensions not installed yet"
+        count = found.size
+        showCount()
+        if (found.isEmpty() && all.isNotEmpty()) {
+            list.addSpaced(context.label("Nothing matches. Change the filters.", 13f, GREY), 12)
+        }
         found.take(SHOWN).forEach { item ->
             val box = CheckBox(context).apply {
                 isChecked = item.plugin.internalName in ticked
                 buttonTintList = ColorStateList.valueOf(ACCENT)
                 setOnCheckedChangeListener { _, on ->
                     if (on) ticked[item.plugin.internalName] = item else ticked.remove(item.plugin.internalName)
+                    showCount()
                 }
             }
-            val adult = if (item.plugin.tvTypes.orEmpty().contains("NSFW")) " \u00b7 18+" else ""
+            val types = item.plugin.tvTypes.orEmpty()
+            val about = listOf(
+                types.filter { it != "NSFW" }.take(3).joinToString(", "),
+                languageName(item.plugin.language),
+                if ("NSFW" in types) "18+" else ""
+            ).filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
             val words = context.column().apply {
                 addView(context.label(item.plugin.name, 15f, bold = true))
-                addView(context.label(
-                    "${item.repositoryData.name} \u00b7 ${item.plugin.language ?: "?"}$adult", 12f, GREY
-                ))
+                addView(context.label(about, 12.5f, WHITE))
+                addView(context.label(item.repositoryData.name, 12f, GREY))
             }
             list.addSpaced(LinearLayout(context).apply {
                 background = context.rounded(CARD)
-                gravity = android.view.Gravity.CENTER_VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
                 setPadding(context.dp(8), context.dp(8), context.dp(12), context.dp(8))
                 addView(box)
                 addView(words)
                 setOnClickListener { box.toggle() }
             }, 6)
         }
+    }
+
+    fun buildFilters() {
+        filters.removeAllViews()
+        // Two rows of three, so the names fit on a phone
+        EXTENSION_KINDS.keys.chunked(3).forEach { row ->
+            filters.addSpaced(context.chips(row, kind) { kind = it; buildFilters(); show() }, 6)
+        }
+        fun picker(title: String, chosen: String?, choices: () -> List<String>, pick: (String?) -> Unit) =
+            context.label("${chosen ?: title} \u25be", 13f, bold = chosen != null).apply {
+                gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                background = context.rounded(if (chosen != null) ACCENT else CARD)
+                setPadding(context.dp(10), context.dp(10), context.dp(10), context.dp(10))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    val every = "Any ${title.lowercase()}"
+                    choose(context, title, listOf(every) + choices(), chosen ?: every) {
+                        pick(if (it == every) null else it)
+                        buildFilters()
+                        show()
+                    }
+                }
+            }
+        filters.addSpaced(LinearLayout(context).apply {
+            addView(picker("Language", language, { all.map { languageName(it.plugin.language) }.distinct().sorted() }) {
+                language = it
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(picker("Repository", repository, { all.map { it.repositoryData.name }.distinct().sorted() }) {
+                repository = it
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = context.dp(6) })
+        }, 6)
+    }
+
+    clear.setOnClickListener {
+        ticked.clear()
+        show()
     }
 
     fun load() {
@@ -135,7 +209,8 @@ internal fun showExtensions(context: Context, saved: () -> Unit) {
         }
     }
 
-    content.addSpaced(context.label(
+    val help = context.column().apply { visibility = View.GONE }
+    help.addSpaced(context.label(
         "Want more sources? Add MegaRepo:\n" +
             "1. CloudStream Settings \u2192 Extensions \u2192 Add repository.\n" +
             "2. Type megarepo and add it.\n" +
@@ -145,14 +220,24 @@ internal fun showExtensions(context: Context, saved: () -> Unit) {
             "These are other people's extensions; install only what you need.",
         13f, GREY
     ), 0)
-    content.group(null, listOf(context.item("Copy \"megarepo\"", "Paste it in Add repository") {
+    help.group(null, listOf(context.item("Copy \"megarepo\"", "Paste it in Add repository") {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("repository", "megarepo"))
         toast(context, "Copied")
     }))
-    content.addSpaced(search, 14)
-    content.addSpaced(status, 8)
+    buildFilters()
+    content.addSpaced(search, 0)
+    content.addSpaced(filters, 4)
+    content.addSpaced(LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        addView(status, LinearLayout.LayoutParams(0, -2, 1f))
+        addView(clear)
+    }, 8)
     content.addSpaced(list, 0)
+    content.group(null, listOf(context.item("Need more sources?", "How to add MegaRepo") {
+        help.visibility = if (help.visibility == View.GONE) View.VISIBLE else View.GONE
+    }))
+    content.addSpaced(help, 8)
     search.addTextChangedListener(object : TextWatcher {
         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
         override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}

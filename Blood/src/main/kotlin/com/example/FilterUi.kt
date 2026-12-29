@@ -178,7 +178,7 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
 
         content.addSpaced(context.chips(listOf("Presets", "Adjust", "My filters"), section) { section = it; build() }, 0)
 
-        val tiles = if (section == "Presets") PRESETS + store.savedLooks else if (section == "My filters") store.savedLooks else emptyList()
+        val tiles = if (section == "Presets") store.presets + store.savedLooks else if (section == "My filters") store.savedLooks else emptyList()
         if (section == "My filters" && tiles.isEmpty()) {
             content.addSpaced(context.label("No saved filters yet. Ask AI, or make one in Adjust.", 13f, GREY), 12)
         }
@@ -210,6 +210,13 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
         draw()
 
         content.addSpaced(context.label("In use: ${current.name}", 12.5f, GREY), 8)
+
+        if (section == "Presets" && store.hiddenLooks.isNotEmpty()) content.group(null, listOf(
+            context.item("Restore built-in filters", "Bring back the ones you deleted") {
+                store.hiddenLooks = emptySet()
+                build()
+            }
+        ))
 
         if (section == "Adjust") {
             // Moving a slider of a built-in filter starts a copy; the built-in stays as it is
@@ -284,6 +291,13 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
             mine?.let { old ->
                 context.item("Delete \"${old.name}\"", "Removes it from your filters") {
                     store.savedLooks = store.savedLooks.filter { it.name != old.name }
+                    use(PRESETS.first())
+                    build()
+                }
+            },
+            PRESETS.firstOrNull { it.name == store.look.name && it.name != OFF }?.let { old ->
+                context.item("Delete \"${old.name}\"", "Built-in. You can restore it in Presets") {
+                    store.hiddenLooks = store.hiddenLooks + old.name
                     use(PRESETS.first())
                     build()
                 }
