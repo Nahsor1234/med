@@ -136,7 +136,13 @@ internal fun showSound(context: Context, store: Store, saved: () -> Unit) {
 
         when (section) {
             "Presets" -> {
-                tiles(SOUND_PRESETS + store.savedSounds)
+                tiles(store.soundPresets + store.savedSounds)
+                if (store.hiddenSounds.isNotEmpty()) content.group(null, listOf(
+                    context.item("Restore built-in sounds", "Bring back the ones you deleted") {
+                        store.hiddenSounds = emptySet()
+                        build()
+                    }
+                ))
                 content.addSpaced(context.label("Play the sample, then tap a sound to compare.", 12.5f, GREY), 12)
             }
             "My sounds" -> {
@@ -220,6 +226,13 @@ internal fun showSound(context: Context, store: Store, saved: () -> Unit) {
                     mine?.let { old ->
                         context.item("Delete", old.name) {
                             store.savedSounds = store.savedSounds.filter { it.name != old.name }
+                            use(SOUND_PRESETS.first())
+                            build()
+                        }
+                    },
+                    SOUND_PRESETS.firstOrNull { it.name == current.name && it.name != OFF }?.let { old ->
+                        context.item("Delete \"${old.name}\"", "Built-in. You can restore it in Presets") {
+                            store.hiddenSounds = store.hiddenSounds + old.name
                             use(SOUND_PRESETS.first())
                             build()
                         }

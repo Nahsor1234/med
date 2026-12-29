@@ -202,6 +202,19 @@ class Store(context: Context) {
         return if (preset == null || preset == look) look else look.copy(name = "${look.name} (mine)")
     }
 
+    // ---- deleted built-in presets (string sets, so backups include them) ----
+
+    var hiddenLooks: Set<String>
+        get() = settings.getStringSet("hidden_looks", null).orEmpty().toSet()
+        set(value) = settings.edit().putStringSet("hidden_looks", value).apply()
+
+    var hiddenSounds: Set<String>
+        get() = settings.getStringSet("hidden_sounds", null).orEmpty().toSet()
+        set(value) = settings.edit().putStringSet("hidden_sounds", value).apply()
+
+    val presets: List<Look> get() = shownPresets(PRESETS, hiddenLooks) { it.name }
+    val soundPresets: List<SoundLook> get() = shownPresets(SOUND_PRESETS, hiddenSounds) { it.name }
+
     // ---- sound filters ----
 
     var soundLook: SoundLook

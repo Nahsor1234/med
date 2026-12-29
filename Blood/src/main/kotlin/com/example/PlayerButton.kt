@@ -55,7 +55,7 @@ private fun showPlayerFilters(context: Context, store: Store) {
             content.addSpaced(context.choiceRow(name, chosen) { pick(); build() }, 4)
         if (tab == "Colour") {
             val current = store.look.name
-            (PRESETS + store.savedLooks).forEach { look ->
+            (store.presets + store.savedLooks).forEach { look ->
                 row(look.name, look.name == current) {
                     store.look = look
                     VideoFilter.update(store)
@@ -63,7 +63,7 @@ private fun showPlayerFilters(context: Context, store: Store) {
             }
         } else {
             val current = store.soundLook.name
-            (SOUND_PRESETS + store.savedSounds).forEach { look ->
+            (store.soundPresets + store.savedSounds).forEach { look ->
                 row(look.name, look.name == current) {
                     store.soundLook = look
                     SoundFilter.update(store)
