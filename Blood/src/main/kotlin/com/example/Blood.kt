@@ -172,7 +172,9 @@ class BloodProvider(private val store: Store) : MainAPI() {
     // Outlives search(), so slow providers can still add their sources
     private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    override suspend fun search(query: String): List<SearchResponse>? {
+    override suspend fun search(query: String): List<SearchResponse>? = SearchHint.during { results(query) }
+
+    private suspend fun results(query: String): List<SearchResponse>? {
         if (query.trim().startsWith("ai:", ignoreCase = true)) {
             return aiSearch(query.trim().substring(3).trim())
         }

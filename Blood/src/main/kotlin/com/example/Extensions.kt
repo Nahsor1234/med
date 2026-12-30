@@ -11,6 +11,7 @@ import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.CheckBox
 import android.widget.LinearLayout
 import com.lagradost.cloudstream3.CommonActivity
@@ -209,12 +210,12 @@ internal fun showExtensions(context: Context, saved: () -> Unit) {
         }
     }
 
-    val help = context.column().apply { visibility = View.GONE }
+    val help = context.column()
     help.addSpaced(context.label(
         "Want more sources? Add MegaRepo:\n" +
             "1. CloudStream Settings \u2192 Extensions \u2192 Add repository.\n" +
             "2. Type megarepo and add it.\n" +
-            "3. Install MegaProvider (there or below), then close and reopen CloudStream. It adds the other repositories.\n" +
+            "3. Install MegaProvider (there, or in this list), then close and reopen CloudStream. It adds the other repositories.\n" +
             "4. Come back here and tick the sources you want.\n" +
             "MegaProvider re-adds repositories at every start, so uninstall it after step 3. " +
             "These are other people's extensions; install only what you need.",
@@ -235,9 +236,10 @@ internal fun showExtensions(context: Context, saved: () -> Unit) {
     }, 8)
     content.addSpaced(list, 0)
     content.group(null, listOf(context.item("Need more sources?", "How to add MegaRepo") {
-        help.visibility = if (help.visibility == View.GONE) View.VISIBLE else View.GONE
+        // In its own window: text added below this row would open off the screen
+        (help.parent as? ViewGroup)?.removeView(help)
+        popup(context, "Need more sources?", help, listOf(Action("Close", true) { it.dismiss() }))
     }))
-    content.addSpaced(help, 8)
     search.addTextChangedListener(object : TextWatcher {
         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
         override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
