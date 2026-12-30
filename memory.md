@@ -130,7 +130,7 @@ Other: `Blood/build.gradle.kts` (version, description), `build.gradle.kts` + `se
 ## Open tasks
 - v24 merged (PR #18): delete/restore built-in presets, Find extensions redesign. Owner saw that the MegaRepo
   help opened off screen.
-- v25 (branch `v25`, waiting for CI and the owner's phone test): "Blood is searching" label and scroll to top
+- v25 (PR #19; CI tests and build passed; owner phone test pending): "Blood is searching" label and scroll to top
   after Blood's search unless the user scrolled (`SearchHint.kt`, uses CloudStream id `search_master_recycler`);
   help in a popup; new description. `language` stays "en": CloudStream filters extensions by that field.
 
