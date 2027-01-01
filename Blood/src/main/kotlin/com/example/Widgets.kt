@@ -7,20 +7,26 @@ import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.os.Build
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.Window
+import android.view.WindowManager
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -28,24 +34,141 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 
-// Neutral greys, red only as the accent
-internal val BACKGROUND = Color.parseColor("#101113")
-internal val CARD = Color.parseColor("#1B1C1F")
-internal val EDGE = Color.parseColor("#2E3035")
+// Dark navy-slate glass palette with Blood's red accents
+internal val BACKGROUND = Color.parseColor("#0B0F17")
+internal val CARD = Color.parseColor("#CC141B27")
+internal val CARD_INSET = Color.parseColor("#B8101622")
+internal val CONTROL = Color.parseColor("#CC1B2434")
+internal val EDGE = Color.parseColor("#384A63")
+internal val DIVIDER = Color.parseColor("#1F2B3D")
 internal val ACCENT = Color.parseColor("#D32F3C")
+internal val ACCENT_DARK = Color.parseColor("#A61E29")
 internal val ACCENT_LIGHT = Color.parseColor("#FF7B84")
-internal val WHITE = Color.parseColor("#F2F2F3")
-internal val GREY = Color.parseColor("#9A9CA3")
-internal val GREEN = Color.parseColor("#86EFAC")
-internal val RED = Color.parseColor("#FF6B4A")
-internal val AMBER = Color.parseColor("#FCD34D")
+internal val WHITE = Color.parseColor("#F3F6FA")
+internal val GREY = Color.parseColor("#98A4B8")
+internal val GREEN = Color.parseColor("#34D399")
+internal val RED = Color.parseColor("#FF6B6B")
+internal val AMBER = Color.parseColor("#FBBF24")
+internal val BLUE = Color.parseColor("#60A5FA")
 
 internal fun Context.dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
+internal fun alphaColor(color: Int, alpha: Int) =
+    Color.argb(alpha.coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
+
 internal fun Context.rounded(color: Int, radius: Int = 14) = GradientDrawable().apply {
-    setColor(color)
     cornerRadius = dp(radius).toFloat()
-    if (color == CARD) setStroke(dp(1), EDGE)
+    when (color) {
+        ACCENT -> {
+            orientation = GradientDrawable.Orientation.TL_BR
+            colors = intArrayOf(Color.parseColor("#E03A47"), ACCENT_DARK)
+            setStroke(dp(1), alphaColor(ACCENT_LIGHT, 95))
+        }
+        CARD -> {
+            setColor(CARD)
+            setStroke(dp(1), EDGE)
+        }
+        CARD_INSET -> {
+            setColor(CARD_INSET)
+            setStroke(dp(1), alphaColor(EDGE, 180))
+        }
+        else -> setColor(color)
+    }
+}
+
+internal fun Context.outlined(fill: Int, stroke: Int, radius: Int = 999) = GradientDrawable().apply {
+    setColor(fill)
+    cornerRadius = dp(radius).toFloat()
+    setStroke(dp(1), stroke)
+}
+
+internal fun Context.ripple(base: Drawable, radius: Int = 16): Drawable {
+    val mask = GradientDrawable().apply {
+        setColor(Color.WHITE)
+        cornerRadius = dp(radius).toFloat()
+    }
+    return RippleDrawable(ColorStateList.valueOf(Color.parseColor("#2AFFFFFF")), base, mask)
+}
+
+/** Layered dark navy panel with subtle crimson and cool-slate aurora glows and a soft glass rim. */
+private class AuroraPanelDrawable(private val radiusPx: Float, private val strokePx: Float) : Drawable() {
+    private val rect = RectF()
+    private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val redGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val coolGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = strokePx
+    }
+
+    override fun onBoundsChange(bounds: android.graphics.Rect) {
+        super.onBoundsChange(bounds)
+        val inset = strokePx / 2f
+        rect.set(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset)
+        val w = bounds.width().toFloat().coerceAtLeast(1f)
+        val h = bounds.height().toFloat().coerceAtLeast(1f)
+
+        basePaint.shader = LinearGradient(
+            rect.left, rect.top, rect.right, rect.bottom,
+            intArrayOf(Color.parseColor("#181D2B"), Color.parseColor("#0D111A"), Color.parseColor("#090C13")),
+            floatArrayOf(0f, 0.5f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        redGlowPaint.shader = RadialGradient(
+            rect.left + w * 0.16f, rect.top + h * 0.04f, maxOf(w, h) * 0.72f,
+            intArrayOf(Color.parseColor("#54D32F3C"), Color.parseColor("#1E8C1B26"), Color.TRANSPARENT),
+            floatArrayOf(0f, 0.42f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        coolGlowPaint.shader = RadialGradient(
+            rect.right - w * 0.08f, rect.top + h * 0.16f, maxOf(w, h) * 0.58f,
+            intArrayOf(Color.parseColor("#2E3B82F6"), Color.TRANSPARENT),
+            floatArrayOf(0f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        rimPaint.shader = LinearGradient(
+            rect.left, rect.top, rect.left, rect.bottom,
+            intArrayOf(Color.parseColor("#52FFFFFF"), Color.parseColor("#334A6382"), Color.parseColor("#243A4B63")),
+            floatArrayOf(0f, 0.4f, 1f),
+            Shader.TileMode.CLAMP
+        )
+    }
+
+    override fun draw(canvas: Canvas) {
+        if (rect.isEmpty) return
+        canvas.drawRoundRect(rect, radiusPx, radiusPx, basePaint)
+        canvas.drawRoundRect(rect, radiusPx, radiusPx, redGlowPaint)
+        canvas.drawRoundRect(rect, radiusPx, radiusPx, coolGlowPaint)
+        canvas.drawRoundRect(rect, radiusPx, radiusPx, rimPaint)
+    }
+
+    override fun setAlpha(alpha: Int) {
+        basePaint.alpha = alpha
+        redGlowPaint.alpha = alpha
+        coolGlowPaint.alpha = alpha
+        rimPaint.alpha = alpha
+    }
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {
+        basePaint.colorFilter = colorFilter
+        redGlowPaint.colorFilter = colorFilter
+        coolGlowPaint.colorFilter = colorFilter
+        rimPaint.colorFilter = colorFilter
+    }
+
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun getOpacity() = PixelFormat.TRANSLUCENT
+}
+
+internal fun Context.glassPanel(radius: Int = 26): Drawable =
+    AuroraPanelDrawable(dp(radius).toFloat(), dp(1).toFloat())
+
+/** Translucent outlined pill badge, matching the screenshot's status tags. */
+internal fun Context.pillBadge(text: String, tint: Int, size: Float = 11.5f) = label(text, size, tint, true).apply {
+    gravity = Gravity.CENTER
+    background = outlined(alphaColor(tint, 34), alphaColor(tint, 115), 999)
+    setPadding(dp(11), dp(5), dp(11), dp(5))
+    maxLines = 1
 }
 
 internal fun Context.label(value: CharSequence, size: Float, color: Int = WHITE, bold: Boolean = false) =
@@ -64,34 +187,56 @@ internal fun LinearLayout.addSpaced(view: View, top: Int = 8) {
 
 internal class Action(val text: String, val primary: Boolean = false, val run: (Dialog) -> Unit)
 
-/** Every page has the same size, so a sub-page takes the place of the one below it. */
-internal fun pageSize(context: Context, dialog: Dialog) {
+private fun applyDialogWindow(dialog: Dialog, width: Int, height: Int) {
     dialog.window?.apply {
         setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        setLayout(
-            (context.resources.displayMetrics.widthPixels * 0.98).toInt(),
-            (context.resources.displayMetrics.heightPixels * 0.94).toInt()
-        )
+        setLayout(width, height)
+        setDimAmount(0.68f)
+        if (Build.VERSION.SDK_INT >= 31) {
+            runCatching {
+                addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                attributes = attributes.apply { blurBehindRadius = 24 }
+            }
+        }
     }
 }
 
-internal fun Context.pagePanel() = column().apply {
-    background = rounded(BACKGROUND, 20)
-    setPadding(dp(16), dp(12), dp(16), dp(12))
+/** Every page has the same size, so a sub-page takes the place of the one below it. */
+internal fun pageSize(context: Context, dialog: Dialog) {
+    applyDialogWindow(
+        dialog,
+        (context.resources.displayMetrics.widthPixels * 0.96).toInt(),
+        (context.resources.displayMetrics.heightPixels * 0.92).toInt()
+    )
 }
 
-/** A round 44 dp button holding one symbol. */
+internal fun Context.pagePanel() = column().apply {
+    background = glassPanel(26)
+    setPadding(dp(16), dp(14), dp(16), dp(14))
+}
+
+/** A round 42 dp glass button holding one symbol. */
 internal fun Context.iconButton(symbol: String, description: String, onClick: () -> Unit) =
-    label(symbol, 18f, bold = true).apply {
+    label(symbol, 17f, WHITE, true).apply {
         gravity = Gravity.CENTER
-        background = rounded(CARD, 22)
+        background = ripple(outlined(CONTROL, EDGE, 21), 21)
         contentDescription = description
-        minWidth = dp(44)
-        minHeight = dp(44)
+        minWidth = dp(42)
+        minHeight = dp(42)
         isClickable = true
         isFocusable = true
         setOnClickListener { onClick() }
     }
+
+internal fun Context.actionButton(action: Action, dialog: Dialog) = label(action.text, 14f, WHITE, true).apply {
+    gravity = Gravity.CENTER
+    val base = if (action.primary) rounded(ACCENT, 24) else outlined(CONTROL, EDGE, 24)
+    background = ripple(base, 24)
+    setPadding(dp(18), dp(11), dp(18), dp(11))
+    isClickable = true
+    isFocusable = true
+    setOnClickListener { action.run(dialog) }
+}
 
 /** A sub-page: back arrow and title, scrolling content, buttons at the bottom if any. */
 internal fun screen(
@@ -111,22 +256,15 @@ internal fun screen(
     panel.addView(top)
     header?.let { panel.addSpaced(it, 10) }
     // The scrolling part takes all the height left between header and buttons
-    val scroll = ScrollView(context)
+    val scroll = ScrollView(context).apply { isVerticalScrollBarEnabled = false }
     scroll.addView(content)
     panel.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = context.dp(10) })
 
     if (actions.isNotEmpty()) {
         val bar = LinearLayout(context).apply { gravity = Gravity.END }
         actions.forEach { action ->
-            val button = context.label(action.text, 14f, bold = true).apply {
-                gravity = Gravity.CENTER
-                background = context.rounded(if (action.primary) ACCENT else CARD, 22)
-                setPadding(context.dp(18), context.dp(11), context.dp(18), context.dp(11))
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { action.run(dialog) }
-            }
-            bar.addView(button, LinearLayout.LayoutParams(-2, -2).apply { marginStart = context.dp(8) })
+            bar.addView(context.actionButton(action, dialog),
+                LinearLayout.LayoutParams(-2, -2).apply { marginStart = context.dp(8) })
         }
         panel.addSpaced(bar, 12)
     }
@@ -142,31 +280,22 @@ internal fun popup(context: Context, title: String, content: View, actions: List
     val dialog = Dialog(context)
     dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
     val panel = context.column().apply {
-        background = context.rounded(BACKGROUND, 20).apply { setStroke(context.dp(1), EDGE) }
-        setPadding(context.dp(16), context.dp(16), context.dp(16), context.dp(12))
+        background = context.glassPanel(24)
+        setPadding(context.dp(18), context.dp(18), context.dp(18), context.dp(14))
     }
-    panel.addView(context.label(title, 18f, bold = true))
-    val scroll = ScrollView(context)
+    panel.addView(context.label(title, 18.5f, bold = true))
+    val scroll = ScrollView(context).apply { isVerticalScrollBarEnabled = false }
     scroll.addView(content)
     panel.addView(scroll, LinearLayout.LayoutParams(-1, -2, 1f).apply { topMargin = context.dp(10) })
     val bar = LinearLayout(context).apply { gravity = Gravity.END }
     actions.forEach { action ->
-        val button = context.label(action.text, 14f, bold = true).apply {
-            background = context.rounded(if (action.primary) ACCENT else CARD, 22)
-            setPadding(context.dp(16), context.dp(9), context.dp(16), context.dp(9))
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { action.run(dialog) }
-        }
-        bar.addView(button, LinearLayout.LayoutParams(-2, -2).apply { marginStart = context.dp(8) })
+        bar.addView(context.actionButton(action, dialog),
+            LinearLayout.LayoutParams(-2, -2).apply { marginStart = context.dp(8) })
     }
-    panel.addSpaced(bar, 12)
+    panel.addSpaced(bar, 14)
     dialog.setContentView(panel)
     dialog.show()
-    dialog.window?.apply {
-        setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        setLayout(minOf((context.resources.displayMetrics.widthPixels * 0.9).toInt(), context.dp(420)), -2)
-    }
+    applyDialogWindow(dialog, minOf((context.resources.displayMetrics.widthPixels * 0.92).toInt(), context.dp(420)), -2)
     return dialog
 }
 
@@ -232,18 +361,19 @@ internal fun Context.iconView(icon: Icon, color: Int) = ImageView(this).apply { 
 internal fun Context.item(title: String, detail: String, color: Int = GREY, icon: Icon? = null, onClick: () -> Unit) =
     LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL
+        background = ripple(ColorDrawable(Color.TRANSPARENT), 14)
         setPadding(dp(14), dp(13), dp(14), dp(13))
         if (icon != null) {
             val image = ImageView(context).apply {
-                setImageDrawable(LineIcon(icon))
-                background = rounded(Color.parseColor("#2A2023"), 12)
+                setImageDrawable(LineIcon(icon, ACCENT_LIGHT))
+                background = outlined(alphaColor(ACCENT, 34), alphaColor(ACCENT, 90), 12)
                 setPadding(dp(10), dp(10), dp(10), dp(10))
             }
-            addView(image, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(14) })
+            addView(image, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(14) })
         }
         val text = column().apply {
-            addView(label(title, 16.5f, bold = true))
-            addView(label(detail, 13.5f, color))
+            addView(label(title, 16f, bold = true))
+            addView(label(detail, 13f, color))
         }
         addView(text, LinearLayout.LayoutParams(0, -2, 1f))
         addView(label("\u203a", 22f, GREY))
@@ -252,25 +382,30 @@ internal fun Context.item(title: String, detail: String, color: Int = GREY, icon
         setOnClickListener { onClick() }
     }
 
-/** A named card whose rows are separated by lines. */
+/** A named frosted card whose rows are separated by subtle inset lines. */
 internal fun LinearLayout.group(name: String?, rows: List<View>) {
     if (name != null) {
         val header = LinearLayout(context).apply {
-            addView(context.label(name, 14f, ACCENT_LIGHT, true), LinearLayout.LayoutParams(0, -2, 1f))
-                    }
+            addView(context.label(name, 13.5f, ACCENT_LIGHT, true), LinearLayout.LayoutParams(0, -2, 1f))
+        }
         addSpaced(header, 18)
     }
-    val card = context.column().apply { background = context.rounded(CARD, 18) }
+    val card = context.column().apply { background = context.rounded(CARD, 20) }
     rows.forEachIndexed { index, row ->
-        if (index > 0) card.addView(View(context).apply { setBackgroundColor(EDGE) },
-            LinearLayout.LayoutParams(-1, context.dp(1)))
+        if (index > 0) card.addView(
+            View(context).apply { setBackgroundColor(DIVIDER) },
+            LinearLayout.LayoutParams(-1, context.dp(1)).apply {
+                marginStart = context.dp(14)
+                marginEnd = context.dp(14)
+            }
+        )
         card.addView(row, LinearLayout.LayoutParams(-1, -2))
     }
     addSpaced(card, 8)
 }
 
 internal fun LinearLayout.section(name: String) =
-    addSpaced(context.label(name, 14f, ACCENT_LIGHT, true), 18)
+    addSpaced(context.label(name, 13.5f, ACCENT_LIGHT, true), 18)
 
 internal fun Context.input(value: String, hint: String, secret: Boolean = false, lines: Int = 1) =
     EditText(this).apply {
@@ -278,7 +413,7 @@ internal fun Context.input(value: String, hint: String, secret: Boolean = false,
         setTextColor(WHITE)
         setHintTextColor(GREY)
         textSize = 14f
-        background = rounded(CARD)
+        background = rounded(CARD_INSET, 14)
         setPadding(dp(14), dp(12), dp(14), dp(12))
         inputType = InputType.TYPE_CLASS_TEXT or when {
             secret -> InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -314,8 +449,9 @@ internal fun choose(context: Context, title: String, choices: List<String>, curr
     }
     content.addSpaced(list, 0)
     choices.forEach { choice ->
-        list.addSpaced(context.label(choice, 16f, bold = choice == current).apply {
-            background = context.rounded(if (choice == current) ACCENT else CARD)
+        val selected = choice == current
+        list.addSpaced(context.label(choice, 15.5f, bold = selected).apply {
+            background = context.ripple(context.rounded(if (selected) ACCENT else CARD, 16), 16)
             setPadding(context.dp(16), context.dp(12), context.dp(16), context.dp(12))
             isClickable = true
             isFocusable = true
@@ -337,8 +473,8 @@ internal fun Context.switchItem(title: String, detail: String, on: Boolean, icon
         isChecked = on
         isClickable = false
         isFocusable = false
-        thumbTintList = ColorStateList(states, intArrayOf(ACCENT, GREY))
-        trackTintList = ColorStateList(states, intArrayOf(ACCENT_LIGHT, EDGE))
+        thumbTintList = ColorStateList(states, intArrayOf(WHITE, GREY))
+        trackTintList = ColorStateList(states, intArrayOf(ACCENT, EDGE))
     })
     return row
 }

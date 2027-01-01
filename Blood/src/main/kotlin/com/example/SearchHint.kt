@@ -42,9 +42,13 @@ internal class SearchHint {
         val root = activity.findViewById<View>(android.R.id.content) as? ViewGroup ?: return
         list = found
         found.addOnScrollListener(watcher)
-        val view = activity.label("Blood is searching\u2026", 13f, bold = true).apply {
-            background = activity.rounded(CARD, 20)
+        val view = android.widget.LinearLayout(activity).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = activity.outlined(android.graphics.Color.parseColor("#E60D121C"), alphaColor(ACCENT_LIGHT, 120), 999)
             setPadding(activity.dp(16), activity.dp(9), activity.dp(16), activity.dp(9))
+            addView(activity.label("\u25cf", 10f, ACCENT_LIGHT, true))
+            addView(activity.label("Blood is searching\u2026", 13f, WHITE, true),
+                android.widget.LinearLayout.LayoutParams(-2, -2).apply { marginStart = activity.dp(7) })
         }
         root.addView(view, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
             .apply { bottomMargin = activity.dp(96) })

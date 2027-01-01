@@ -31,16 +31,20 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.graphics.Color
+import android.graphics.drawable.ClipDrawable
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.LayerDrawable
+import android.widget.HorizontalScrollView
 import android.widget.Toast
 import android.graphics.drawable.GradientDrawable
 import android.widget.TextView
-import android.widget.ProgressBar
 import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 
 private const val NAME = "Blood"
-const val VERSION = 26
+const val VERSION = 27
 private const val PREVIOUS = "previous_providers"
 
 internal fun toast(context: Context, message: String) =
@@ -90,44 +94,66 @@ private fun filterSummary(store: Store) = listOfNotNull(
     "no torrents".takeIf { store.hideTorrents }
 ).joinToString(" \u00b7 ")
 
-/** Top box: how the providers are doing and what is switched on. */
+/** Top hero: headline, status pill badges, inset summary box, and rounded health bar. */
 private fun Context.hero(store: Store, names: List<String>, onlyHere: Boolean, open: () -> Unit) = column().apply {
     val on = names.filter { it !in store.disabled }
     val statuses = on.map { store.status(it) }
     val working = statuses.count { it?.startsWith(OK) == true }
     val slow = statuses.count { it == SLOW }
     val broken = statuses.count { it == FAILED }
+    val unknown = (on.size - working - slow - broken).coerceAtLeast(0)
     val ai = store.aiValue("key").isNotBlank()
 
-    background = rounded(CARD, 20)
-    setPadding(dp(18), dp(16), dp(18), dp(16))
-    addView(label("${on.size} of ${names.size} providers on", 19f, bold = true))
-    val bar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
-        max = on.size.coerceAtLeast(1)
-        progress = working
-        progressTintList = ColorStateList.valueOf(ACCENT)
-        progressBackgroundTintList = ColorStateList.valueOf(EDGE)
+    background = ripple(rounded(CARD, 22), 22)
+    setPadding(dp(16), dp(16), dp(16), dp(16))
+
+    // Split headline matching screenshot hierarchy: crisp white + accent highlight
+    val headline = SpannableStringBuilder("${on.size} of ${names.size} providers on")
+    val highlightStart = headline.indexOf("providers")
+    if (highlightStart >= 0) {
+        headline.setSpan(ForegroundColorSpan(ACCENT_LIGHT), highlightStart, headline.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
-    addSpaced(bar, 6)
-    val health = SpannableStringBuilder()
-    fun part(text: String, color: Int) {
-        if (health.isNotEmpty()) health.append("   ")
-        val start = health.length
-        health.append(text)
-        health.setSpan(ForegroundColorSpan(color), start, health.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    addView(label(headline, 21f, WHITE, true))
+
+    // Outlined translucent status pills
+    val badges = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+    fun addBadge(text: String, color: Int) {
+        badges.addView(pillBadge(text, color), LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
     }
-    part("$working working", GREEN)
-    part("$slow slow", AMBER)
-    part("$broken failed", RED)
-    val unknown = on.size - working - slow - broken
-    if (unknown > 0) part("$unknown not tried", GREY)
-    addSpaced(label(health, 13f), 4)
-    addSpaced(label("AI ${if (ai) "ready" else "not set up"} \u00b7 ${store.rows.size} Home rows", 13f, GREY), 10)
-    addSpaced(label("Sources: ${filterSummary(store)}", 13f, GREY), 2)
-    addSpaced(label(
-        if (onlyHere) "\u25cf  Only Blood on the search screen" else "\u25cb  Other search rows also show",
-        12.5f, if (onlyHere) GREEN else AMBER, true
-    ), 10)
+    addBadge("$working working", GREEN)
+    addBadge("$slow slow", AMBER)
+    addBadge("$broken failed", RED)
+    if (unknown > 0) addBadge("$unknown idle", GREY)
+    addSpaced(HorizontalScrollView(context).apply {
+        isHorizontalScrollBarEnabled = false
+        addView(badges)
+    }, 10)
+
+    // Inset details box grouping key states
+    val details = column().apply {
+        background = rounded(CARD_INSET, 16)
+        setPadding(dp(14), dp(12), dp(14), dp(12))
+        addView(label("AI ${if (ai) "ready" else "not set up"} \u00b7 ${store.rows.size} Home rows", 13f, WHITE, true))
+        addSpaced(label("Sources: ${filterSummary(store)}", 12.5f, GREY), 3)
+        addSpaced(label(
+            if (onlyHere) "\u25cf  Only Blood on the search screen" else "\u25cb  Other search rows also show",
+            12.5f, if (onlyHere) GREEN else AMBER, true
+        ), 6)
+    }
+    addSpaced(details, 12)
+
+    // Progress-filled pill bar mirroring the screenshot's bottom progress bar
+    val ratio = if (on.isEmpty()) 0 else (working * 10000) / on.size
+    val track = outlined(alphaColor(EDGE, 70), alphaColor(EDGE, 160), 999)
+    val fill = ClipDrawable(rounded(ACCENT, 999), Gravity.START, ClipDrawable.HORIZONTAL).apply {
+        level = ratio.coerceIn(0, 10000)
+    }
+    val meter = View(context).apply {
+        background = LayerDrawable(arrayOf(track, fill))
+    }
+    addSpaced(meter, 12)
+    meter.layoutParams = LinearLayout.LayoutParams(-1, dp(10)).apply { topMargin = dp(12) }
+
     isClickable = true
     isFocusable = true
     setOnClickListener { open() }
@@ -141,8 +167,14 @@ fun showMenu(context: Context, store: Store) {
     val dialog = Dialog(context)
     dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
     val content = context.column()
-    val scroll = ScrollView(context).apply { addView(content) }
-    val bar = LinearLayout(context)
+    val scroll = ScrollView(context).apply {
+        isVerticalScrollBarEnabled = false
+        addView(content)
+    }
+    val bar = LinearLayout(context).apply {
+        background = context.outlined(CARD_INSET, EDGE, 22)
+        setPadding(context.dp(4), context.dp(4), context.dp(4), context.dp(4))
+    }
     var tab = lastTab
     var homeChanged = false
 
@@ -160,10 +192,11 @@ fun showMenu(context: Context, store: Store) {
             val color = if (chosen) WHITE else GREY
             val button = context.column().apply {
                 gravity = Gravity.CENTER
-                background = context.rounded(if (chosen) ACCENT else CARD, 16)
+                val base = if (chosen) context.rounded(ACCENT, 18) else ColorDrawable(Color.TRANSPARENT)
+                background = context.ripple(base, 18)
                 setPadding(0, context.dp(8), 0, context.dp(8))
-                addView(context.iconView(icon, color), LinearLayout.LayoutParams(context.dp(22), context.dp(22)))
-                addView(context.label(name, 12f, color, chosen).apply { gravity = Gravity.CENTER })
+                addView(context.iconView(icon, color), LinearLayout.LayoutParams(context.dp(20), context.dp(20)))
+                addView(context.label(name, 11.5f, color, chosen).apply { gravity = Gravity.CENTER })
                 isClickable = true
                 isFocusable = true
                 setOnClickListener {
@@ -175,16 +208,29 @@ fun showMenu(context: Context, store: Store) {
                     }
                 }
             }
-            bar.addView(button, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = context.dp(4) })
+            bar.addView(button, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                if (index > 0) marginStart = context.dp(2)
+            })
         }
     }
 
     val panel = context.pagePanel()
     val top = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-    top.addView(context.label(NAME, 22f, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
+    val brandPill = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        background = context.outlined(alphaColor(ACCENT, 34), alphaColor(ACCENT, 120), 999)
+        setPadding(context.dp(12), context.dp(6), context.dp(14), context.dp(6))
+        addView(context.label("\u25cf", 11f, ACCENT_LIGHT, true))
+        addView(context.label(NAME, 15f, WHITE, true),
+            LinearLayout.LayoutParams(-2, -2).apply { marginStart = context.dp(6) })
+    }
+    top.addView(brandPill)
+    top.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+    top.addView(context.pillBadge("v$VERSION", GREY, 11.5f),
+        LinearLayout.LayoutParams(-2, -2).apply { marginEnd = context.dp(8) })
     top.addView(context.iconButton("\u2715", "Close") { dialog.dismiss() })
     panel.addView(top)
-    panel.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = context.dp(8) })
+    panel.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = context.dp(12) })
     panel.addSpaced(bar, 10)
     refresh()
     dialog.setContentView(panel)
@@ -403,7 +449,7 @@ private fun showAi(context: Context, store: Store, saved: () -> Unit) {
         content.addSpaced(question)
         val answer = context.label("", 12.5f).apply {
             typeface = Typeface.MONOSPACE
-            background = context.rounded(CARD)
+            background = context.rounded(CARD_INSET, 14)
             setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
             visibility = View.GONE
         }
@@ -466,10 +512,8 @@ private fun showProviders(context: Context, store: Store, saved: () -> Unit) {
         circles.forEach { (name, circle) ->
             val number = numbered.indexOf(name) + 1
             circle.text = if (number > 0) number.toString() else ""
-            circle.background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                if (number > 0) setColor(ACCENT) else setStroke(context.dp(1), GREY)
-            }
+            circle.background = if (number > 0) context.rounded(ACCENT, 20)
+                else context.outlined(CONTROL, EDGE, 20)
         }
     }
     val boxes = names.map { name ->
@@ -488,7 +532,7 @@ private fun showProviders(context: Context, store: Store, saved: () -> Unit) {
             }
         }
         val text = context.column().apply {
-            addView(context.label(name, 15f))
+            addView(context.label(name, 15f, bold = true))
             addView(context.label(status ?: "Not searched yet", 12f, color))
         }
         val circle = context.label("", 14f, WHITE, true).apply {
@@ -501,12 +545,12 @@ private fun showProviders(context: Context, store: Store, saved: () -> Unit) {
         }
         circles[name] = circle
         val line = LinearLayout(context).apply {
-            background = context.rounded(CARD)
+            background = context.ripple(context.rounded(CARD, 16), 16)
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(context.dp(8), context.dp(8), context.dp(12), context.dp(8))
+            setPadding(context.dp(8), context.dp(9), context.dp(12), context.dp(9))
             addView(box)
             addView(text, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(circle, LinearLayout.LayoutParams(context.dp(40), context.dp(40)))
+            addView(circle, LinearLayout.LayoutParams(context.dp(38), context.dp(38)))
             setOnClickListener { box.toggle() }
         }
         line.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(6) }
@@ -615,7 +659,7 @@ private fun showLogs(context: Context, store: Store) {
     val output = context.label("", 11.5f).apply {
         typeface = Typeface.MONOSPACE
         setTextIsSelectable(true)
-        background = context.rounded(CARD)
+        background = context.rounded(CARD_INSET, 16)
         setPadding(context.dp(12), context.dp(12), context.dp(12), context.dp(4))
     }
     val count = context.label("", 12f, GREY)
@@ -651,10 +695,12 @@ private fun showLogs(context: Context, store: Store) {
         LOG_FILTERS.chunked(3).forEach { row ->
             val line = LinearLayout(context)
             row.forEach { name ->
-                val chip = context.label(name, 12.5f, bold = name == filter).apply {
+                val active = name == filter
+                val chip = context.label(name, 12.5f, if (active) WHITE else GREY, active).apply {
                     gravity = Gravity.CENTER
-                    background = context.rounded(if (name == filter) ACCENT else CARD, 20)
-                    setPadding(0, context.dp(7), 0, context.dp(7))
+                    val base = if (active) context.rounded(ACCENT, 20) else context.outlined(CONTROL, EDGE, 20)
+                    background = context.ripple(base, 20)
+                    setPadding(0, context.dp(8), 0, context.dp(8))
                     isClickable = true
                     isFocusable = true
                     setOnClickListener {
@@ -677,10 +723,14 @@ private fun showLogs(context: Context, store: Store) {
     render()
 
     fun detailText() = if (BloodLog.verbose) "Detailed logging: ON (tap to stop)" else "Detailed logging: off (tap to start)"
+    fun detailBg() = if (BloodLog.verbose)
+        context.ripple(context.outlined(alphaColor(ACCENT, 40), alphaColor(ACCENT_LIGHT, 130), 20), 20)
+    else
+        context.ripple(context.outlined(CONTROL, EDGE, 20), 20)
     val detail = context.label(detailText(), 12.5f, ACCENT_LIGHT, true).apply {
         gravity = Gravity.CENTER
-        background = context.rounded(CARD, 20)
-        setPadding(0, context.dp(7), 0, context.dp(7))
+        background = detailBg()
+        setPadding(0, context.dp(8), 0, context.dp(8))
         isClickable = true
         isFocusable = true
     }
@@ -688,6 +738,7 @@ private fun showLogs(context: Context, store: Store) {
         store.verbose = !store.verbose
         BloodLog.verbose = store.verbose
         detail.text = detailText()
+        detail.background = detailBg()
         BloodLog.add("Detailed logging ${if (store.verbose) "on" else "off"}")
     }
 

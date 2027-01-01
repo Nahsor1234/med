@@ -128,7 +128,7 @@ Other: `Blood/build.gradle.kts` (version, description), `build.gradle.kts` + `se
 - To change the preview picture, also change its saved file name in `FilterUi.kt`, or phones keep the old one.
 
 ## Open tasks
-- `ui-redesign` branch (test channel setup, UI code unchanged so far): `.github/workflows/build.yml` routes non-`main`/`master` pushes (including `ui-redesign`) to `builds-test` and rewrites `/builds/` URLs in `plugins.json` to `/builds-test/`; `repo-test.json` points to `builds-test/plugins.json`. Waiting for owner confirmation on UI accent color / go-ahead before editing UI files.
+- v27 UI redesign (branch `ui-redesign` → `builds-test`, not merged): dark navy-slate glassmorphic / aurora-gradient UI keeping Blood's red accents (`#D32F3C` / `#FF7B84`). Updated `Widgets.kt` (`AuroraPanelDrawable`, `glassPanel`, `pillBadge`, `outlined`, `ripple`, optional API 31+ blur behind), `Ui.kt` (brand/version header pills, hero split headline + outlined status badges + inset summary box + rounded health bar, floating bottom tab dock, polished provider/log screens, `VERSION = 27`), `SoundUi.kt`, `FilterUi.kt`, `Sliders.kt`, `SoundPreview.kt`, `HomeUi.kt`, `Extensions.kt`, `PlayerButton.kt`, `SearchHint.kt`, and `Blood/build.gradle.kts` (`version = 27`). CI test channel configured in `.github/workflows/build.yml` + `repo-test.json`. Phone test pending.
 - v26 (branch `v26`, approved, PR #20; CI build passed, phone test pending, not merged): faster work inside a provider (Finder.kt, Blood.kt),
   old fallback search stops on a new query, start numbers and "No broken" (Ui.kt, Store.kt, Order.kt),
   Working/Failed also updates on play. "Fastest" button left out for now (owner).

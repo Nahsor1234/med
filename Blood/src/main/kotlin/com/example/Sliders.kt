@@ -7,13 +7,13 @@ import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.SeekBar
 
-/** A titled card that holds [sliderRow]s. */
+/** A titled frosted card that holds [sliderRow]s. */
 internal fun LinearLayout.sliderCard(title: String): LinearLayout {
     val context = context
-    addSpaced(context.label(title, 14f, ACCENT_LIGHT, true), 16)
+    addSpaced(context.label(title, 13.5f, ACCENT_LIGHT, true), 16)
     val card = context.column().apply {
-        background = context.rounded(CARD, 16)
-        setPadding(context.dp(12), context.dp(4), context.dp(12), context.dp(10))
+        background = context.rounded(CARD, 20)
+        setPadding(context.dp(14), context.dp(6), context.dp(14), context.dp(12))
     }
     addSpaced(card, 6)
     return card
@@ -28,7 +28,7 @@ internal fun LinearLayout.sliderRow(
     format: (Int) -> String, moved: (Int) -> Unit, released: (Int) -> Unit
 ) {
     val context: Context = context
-    val amount = context.label(format(value), 14f, bold = true)
+    val amount = context.pillBadge(format(value), ACCENT_LIGHT, 11.5f)
     val top = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
     top.addView(context.label(name, 15f, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
     top.addView(amount)
@@ -39,7 +39,8 @@ internal fun LinearLayout.sliderRow(
         progress = value - low
         contentDescription = name
         progressTintList = ColorStateList.valueOf(ACCENT)
-        thumbTintList = ColorStateList.valueOf(ACCENT)
+        progressBackgroundTintList = ColorStateList.valueOf(EDGE)
+        thumbTintList = ColorStateList.valueOf(ACCENT_LIGHT)
         setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
                 if (!fromUser) return

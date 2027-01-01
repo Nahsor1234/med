@@ -101,10 +101,11 @@ internal class SoundPreview(private val context: Context, private val changed: (
 internal class CurveView(context: Context) : View(context) {
     private var bands = List(BAND_HERTZ.size) { 0 }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val fillPath = android.graphics.Path()
     private val names = listOf("Deep bass", "Bass", "Voice", "Clarity", "Treble")
 
     init {
-        background = context.rounded(CARD, 16)
+        background = context.rounded(CARD_INSET, 18)
     }
 
     fun show(look: SoundLook) {
@@ -113,22 +114,44 @@ internal class CurveView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (width <= 0 || height <= 0) return
         val density = resources.displayMetrics.density
         val step = width / bands.size.toFloat()
-        val middle = (height - 16 * density) / 2f
-        val scale = (middle - 8 * density) / 10f
+        val middle = (height - 18 * density) / 2f
+        val scale = (middle - 10 * density) / 10f
         fun x(i: Int) = step * i + step / 2
         fun y(i: Int) = middle - bands.getOrElse(i) { 0 } * scale
+        paint.style = Paint.Style.STROKE
         paint.strokeWidth = density
         paint.color = EDGE
-        canvas.drawLine(0f, middle, width.toFloat(), middle, paint)
-        paint.color = ACCENT
-        paint.strokeWidth = 3 * density
+        canvas.drawLine(10 * density, middle, width - 10 * density, middle, paint)
+
+        // Soft translucent crimson area between baseline and EQ curve
+        fillPath.reset()
+        fillPath.moveTo(x(0), middle)
+        for (i in bands.indices) fillPath.lineTo(x(i), y(i))
+        fillPath.lineTo(x(bands.lastIndex), middle)
+        fillPath.close()
+        paint.style = Paint.Style.FILL
+        paint.color = alphaColor(ACCENT, 48)
+        canvas.drawPath(fillPath, paint)
+
+        paint.style = Paint.Style.STROKE
+        paint.color = ACCENT_LIGHT
+        paint.strokeWidth = 2.6f * density
+        paint.strokeCap = Paint.Cap.ROUND
         for (i in 0 until bands.size - 1) canvas.drawLine(x(i), y(i), x(i + 1), y(i + 1), paint)
-        for (i in bands.indices) canvas.drawCircle(x(i), y(i), 5 * density, paint)
+
+        paint.style = Paint.Style.FILL
+        for (i in bands.indices) {
+            paint.color = alphaColor(ACCENT, 90)
+            canvas.drawCircle(x(i), y(i), 8 * density, paint)
+            paint.color = ACCENT_LIGHT
+            canvas.drawCircle(x(i), y(i), 4.2f * density, paint)
+        }
         paint.color = GREY
         paint.textSize = 10 * density
         paint.textAlign = Paint.Align.CENTER
-        for (i in bands.indices) canvas.drawText(names[i], x(i), height - 5 * density, paint)
+        for (i in bands.indices) canvas.drawText(names[i], x(i), height - 6 * density, paint)
     }
 }
