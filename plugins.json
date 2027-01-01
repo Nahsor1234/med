@@ -1,0 +1,23 @@
+[
+    {
+        "url": "https://raw.githubusercontent.com/Nahsor1234/med/builds/Blood-28e152e.cs3",
+        "status": 3,
+        "version": 28,
+        "name": "Blood",
+        "internalName": "Blood",
+        "authors": [
+            "Nahsor1234"
+        ],
+        "description": "Title search with one card per title. Audio in English, Hindi, Japanese and more, depending on your sources",
+        "fileSize": 289292,
+        "repositoryUrl": "https://github.com/Nahsor1234/med",
+        "language": "en",
+        "tvTypes": [
+            "Movie",
+            "TvSeries",
+            "Anime"
+        ],
+        "apiVersion": 1,
+        "fileHash": "sha256-4ed72248c0ae1caacab32f6999352f8a225614e4246ec1a8a79fccefc7989bb0"
+    }
+]
