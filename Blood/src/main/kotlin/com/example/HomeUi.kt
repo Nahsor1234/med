@@ -68,8 +68,8 @@ internal fun homeRows(context: Context, store: Store, content: LinearLayout, cha
         line.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
         fun addIcon(view: android.view.View) =
             line.addView(view, LinearLayout.LayoutParams(-2, -2).apply { marginStart = context.dp(4) })
-        addIcon(context.iconButton("\u25b2", "Move ${title(key)} up") { move(key, -1) })
-        addIcon(context.iconButton("\u25bc", "Move ${title(key)} down") { move(key, 1) })
+        addIcon(context.iconButton("\u2191", "Move ${title(key)} up") { move(key, -1) })
+        addIcon(context.iconButton("\u2193", "Move ${title(key)} down") { move(key, 1) })
         addIcon(context.iconButton("\u2715", "Remove ${title(key)}") {
             // An AI row holds instructions the user typed, so ask first
             if (topic == null) { remove(key); build() }

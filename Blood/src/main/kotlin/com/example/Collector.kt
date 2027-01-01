@@ -3,7 +3,7 @@ package com.example
 
 /**
  * Preferred language sources go out at once. Others wait, and are released
- * if no preferred one has arrived after a while. Each provider is capped.
+ * if no preferred one has arrived after a while. Each provider is capped unless perProvider <= 0.
  */
 class Collector<T>(
     private val wanted: String,
@@ -21,7 +21,7 @@ class Collector<T>(
 
     private fun send(provider: String, item: T) {
         val count = used[provider] ?: 0
-        if (count >= perProvider) return
+        if (perProvider > 0 && count >= perProvider) return
         used[provider] = count + 1
         sent++
         out(item)

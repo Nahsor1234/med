@@ -44,7 +44,7 @@ import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 
 private const val NAME = "Blood"
-const val VERSION = 27
+const val VERSION = 28
 private const val PREVIOUS = "previous_providers"
 
 internal fun toast(context: Context, message: String) =
@@ -288,9 +288,13 @@ private fun playbackTab(context: Context, store: Store, content: LinearLayout, r
             store.hideTorrents = !store.hideTorrents
             refresh()
         },
-        context.item("Links per provider", "At most ${store.perProvider}") {
-            choose(context, "Links per provider", listOf("5", "10", "15", "30"), "${store.perProvider}") {
-                store.perProvider = it.toInt()
+        context.item(
+            "Links per provider",
+            if (store.perProvider <= 0) "All links (no limit)" else "At most ${store.perProvider}"
+        ) {
+            val current = if (store.perProvider <= 0) "All links" else "${store.perProvider}"
+            choose(context, "Links per provider", listOf("5", "10", "15", "30", "All links"), current) {
+                store.perProvider = if (it == "All links") 0 else it.toInt()
                 refresh()
             }
         }
@@ -356,7 +360,7 @@ internal fun reloadHome() {
 }
 
 private fun showConcurrency(context: Context, store: Store, saved: () -> Unit) {
-    val choices = listOf(5, 10, 15, 20).map { "$it providers" }
+    val choices = listOf(5, 10, 15, 20, 25, 30, 35, 40).map { "$it providers" }
     choose(context, "Providers at once", choices, "${store.concurrency} providers") {
         store.concurrency = it.substringBefore(' ').toInt()
         saved()
@@ -535,7 +539,7 @@ private fun showProviders(context: Context, store: Store, saved: () -> Unit) {
             addView(context.label(name, 15f, bold = true))
             addView(context.label(status ?: "Not searched yet", 12f, color))
         }
-        val circle = context.label("", 14f, WHITE, true).apply {
+        val circle = context.label("", 12.5f, WHITE, true).apply {
             gravity = Gravity.CENTER
             contentDescription = "Start number for $name"
             setOnClickListener {
@@ -550,7 +554,9 @@ private fun showProviders(context: Context, store: Store, saved: () -> Unit) {
             setPadding(context.dp(8), context.dp(9), context.dp(12), context.dp(9))
             addView(box)
             addView(text, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(circle, LinearLayout.LayoutParams(context.dp(38), context.dp(38)))
+            addView(circle, LinearLayout.LayoutParams(context.dp(30), context.dp(30)).apply {
+                marginStart = context.dp(6)
+            })
             setOnClickListener { box.toggle() }
         }
         line.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(6) }
@@ -604,7 +610,7 @@ private fun diagnostics(context: Context, store: Store): String {
     }
     return """
         |Blood $VERSION | CloudStream $app | Android ${Build.VERSION.RELEASE} (${Build.VERSION.SDK_INT}) | ${Build.MANUFACTURER} ${Build.MODEL}
-        |Sources: ${filterSummary(store)} | per provider: ${store.perProvider} | at once: ${store.concurrency} | wait: ${store.waitSeconds} s
+        |Sources: ${filterSummary(store)} | per provider: ${if (store.perProvider <= 0) "all" else store.perProvider} | at once: ${store.concurrency} | wait: ${store.waitSeconds} s
         |AI: ${store.aiProvider}, model '${store.aiValue("model")}', key ${if (store.aiValue("key").isBlank()) "not set" else "set"}
         |Filter: ${store.look}
         |Sound: ${store.soundLook}
