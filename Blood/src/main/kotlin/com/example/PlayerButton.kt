@@ -20,9 +20,12 @@ fun addFilterButton(playerView: ViewGroup, store: Store) {
     val id = context.resources.getIdentifier("player_top_holder", "id", context.packageName)
     val bar = (if (id == 0) null else playerView.findViewById<View>(id)) as? FrameLayout ?: return
     if (bar.findViewWithTag<View>(TAG) != null) return
-    val button = context.label("Filter", 14f, bold = true).apply {
+    val button = context.label("Filter", 14f, WHITE, bold = true).apply {
         tag = TAG
-        background = context.rounded(Color.parseColor("#99000000"), 22)
+        background = context.ripple(
+            context.outlined(Color.parseColor("#B80D121C"), alphaColor(ACCENT_LIGHT, 110), 22),
+            22
+        )
         setPadding(context.dp(16), context.dp(9), context.dp(16), context.dp(9))
         isClickable = true
         isFocusable = true
@@ -44,8 +47,8 @@ private fun showPlayerFilters(context: Context, store: Store) {
     val dialog = Dialog(context)
     dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
     val content = context.column().apply {
-        background = context.rounded(Color.parseColor("#E6101113"), 16)
-        setPadding(context.dp(10), context.dp(10), context.dp(10), context.dp(10))
+        background = context.outlined(Color.parseColor("#E60D121C"), EDGE, 22)
+        setPadding(context.dp(12), context.dp(12), context.dp(12), context.dp(12))
     }
     var tab = "Colour"
     fun build() {

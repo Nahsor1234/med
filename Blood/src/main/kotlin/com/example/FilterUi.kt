@@ -193,7 +193,8 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
                 }
                 thumbnails.add(look to image)
                 val tile = context.column().apply {
-                    background = context.rounded(if (chosen) ACCENT else CARD)
+                    val base = if (chosen) context.rounded(ACCENT, 14) else context.rounded(CARD, 14)
+                    background = context.ripple(base, 14)
                     setPadding(context.dp(4), context.dp(4), context.dp(4), context.dp(6))
                     addView(image, LinearLayout.LayoutParams(-1, context.dp(56)))
                     addView(context.label(look.name, 11.5f, bold = chosen).apply { gravity = Gravity.CENTER })
@@ -344,8 +345,8 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
     build()
     val original = context.label("Hold to see original", 13f, bold = true).apply {
         gravity = Gravity.CENTER
-        background = context.rounded(CARD)
-        setPadding(context.dp(10), context.dp(8), context.dp(10), context.dp(8))
+        background = context.ripple(context.outlined(CONTROL, EDGE, 22), 22)
+        setPadding(context.dp(10), context.dp(9), context.dp(10), context.dp(9))
         isClickable = true
         setOnTouchListener { view, event ->
             when (event.actionMasked) {
@@ -376,8 +377,8 @@ internal fun showFilter(context: Context, store: Store, saved: () -> Unit) {
     val buttons = LinearLayout(context).apply {
         fun button(text: String, click: () -> Unit) = context.label(text, 13f, bold = true).apply {
             gravity = Gravity.CENTER
-            background = context.rounded(CARD)
-            setPadding(context.dp(10), context.dp(8), context.dp(10), context.dp(8))
+            background = context.ripple(context.outlined(CONTROL, EDGE, 22), 22)
+            setPadding(context.dp(10), context.dp(9), context.dp(10), context.dp(9))
             isClickable = true
             isFocusable = true
             setOnClickListener { click() }

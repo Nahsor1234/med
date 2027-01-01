@@ -51,8 +51,8 @@ internal fun homeRows(context: Context, store: Store, content: LinearLayout, cha
         val topic = store.topics.firstOrNull { topicKey(it.name) == key }
         val line = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
-            background = context.rounded(CARD)
-            setPadding(context.dp(12), context.dp(6), context.dp(6), context.dp(6))
+            background = context.rounded(CARD, 18)
+            setPadding(context.dp(14), context.dp(8), context.dp(8), context.dp(8))
         }
         val text = context.column().apply {
             addView(context.label(title(key), 15f, bold = true))
@@ -66,9 +66,11 @@ internal fun homeRows(context: Context, store: Store, content: LinearLayout, cha
             }
         }
         line.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
-        line.addView(context.iconButton("\u25b2", "Move ${title(key)} up") { move(key, -1) })
-        line.addView(context.iconButton("\u25bc", "Move ${title(key)} down") { move(key, 1) })
-        line.addView(context.iconButton("\u2715", "Remove ${title(key)}") {
+        fun addIcon(view: android.view.View) =
+            line.addView(view, LinearLayout.LayoutParams(-2, -2).apply { marginStart = context.dp(4) })
+        addIcon(context.iconButton("\u2191", "Move ${title(key)} up") { move(key, -1) })
+        addIcon(context.iconButton("\u2193", "Move ${title(key)} down") { move(key, 1) })
+        addIcon(context.iconButton("\u2715", "Remove ${title(key)}") {
             // An AI row holds instructions the user typed, so ask first
             if (topic == null) { remove(key); build() }
             else popup(context, "Remove ${topic.name}?", context.label("Its instructions are deleted too.", 14f, GREY), listOf(

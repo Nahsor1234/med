@@ -145,9 +145,9 @@ internal fun showExtensions(context: Context, saved: () -> Unit) {
                 addView(context.label(item.repositoryData.name, 12f, GREY))
             }
             list.addSpaced(LinearLayout(context).apply {
-                background = context.rounded(CARD)
+                background = context.ripple(context.rounded(CARD, 16), 16)
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(context.dp(8), context.dp(8), context.dp(12), context.dp(8))
+                setPadding(context.dp(8), context.dp(9), context.dp(12), context.dp(9))
                 addView(box)
                 addView(words)
                 setOnClickListener { box.toggle() }
@@ -162,11 +162,12 @@ internal fun showExtensions(context: Context, saved: () -> Unit) {
             filters.addSpaced(context.chips(row, kind) { kind = it; buildFilters(); show() }, 6)
         }
         fun picker(title: String, chosen: String?, choices: () -> List<String>, pick: (String?) -> Unit) =
-            context.label("${chosen ?: title} \u25be", 13f, bold = chosen != null).apply {
+            context.label("${chosen ?: title} \u25be", 13f, if (chosen != null) WHITE else GREY, bold = chosen != null).apply {
                 gravity = Gravity.CENTER
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
-                background = context.rounded(if (chosen != null) ACCENT else CARD)
+                val base = if (chosen != null) context.rounded(ACCENT, 22) else context.outlined(CONTROL, EDGE, 22)
+                background = context.ripple(base, 22)
                 setPadding(context.dp(10), context.dp(10), context.dp(10), context.dp(10))
                 isClickable = true
                 isFocusable = true

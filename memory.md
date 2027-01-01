@@ -128,6 +128,7 @@ Other: `Blood/build.gradle.kts` (version, description), `build.gradle.kts` + `se
 - To change the preview picture, also change its saved file name in `FilterUi.kt`, or phones keep the old one.
 
 ## Open tasks
+- v28 on `ui-redesign` → `builds-test` (not merged): builds on v27 dark glass aurora UI redesign with Blood red accent. Changes: up/down line arrows (`↑`/`↓`) in Home rows (`HomeUi.kt`); `"All links"` option (`0` = no cap) in Links per provider (`Ui.kt`, `Collector.kt`); `Providers at once` expanded to `5..40` in steps of 5 (`Ui.kt`); removed `Cool`, `Soft`, `Retro` video presets (`ColorMath.kt`, preserving `oldLook()` indices); smaller `30dp` start-number circle in Providers to search (`Ui.kt`); bumped `version`/`VERSION` to `28`. CI test channel via `.github/workflows/build.yml` + `repo-test.json`. Phone test pending.
 - v26 (branch `v26`, approved, PR #20; CI build passed, phone test pending, not merged): faster work inside a provider (Finder.kt, Blood.kt),
   old fallback search stops on a new query, start numbers and "No broken" (Ui.kt, Store.kt, Order.kt),
   Working/Failed also updates on play. "Fastest" button left out for now (owner).

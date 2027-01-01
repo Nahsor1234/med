@@ -16,23 +16,28 @@ import kotlinx.coroutines.launch
 
 /** The section buttons shared by both filter screens. */
 internal fun Context.chips(names: List<String>, chosen: String, pick: (String) -> Unit) = LinearLayout(this).apply {
-    names.forEach { name ->
-        val chip = context.label(name, 13.5f, bold = name == chosen).apply {
+    names.forEachIndexed { index, name ->
+        val active = name == chosen
+        val chip = context.label(name, 13.5f, if (active) WHITE else GREY, active).apply {
             gravity = Gravity.CENTER
-            background = context.rounded(if (name == chosen) ACCENT else CARD, 20)
+            val base = if (active) context.rounded(ACCENT, 22) else context.outlined(CONTROL, EDGE, 22)
+            background = context.ripple(base, 22)
             setPadding(0, context.dp(10), 0, context.dp(10))
             isClickable = true
             isFocusable = true
             setOnClickListener { pick(name) }
         }
-        addView(chip, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = context.dp(6) })
+        addView(chip, LinearLayout.LayoutParams(0, -2, 1f).apply {
+            if (index < names.lastIndex) marginEnd = context.dp(6)
+        })
     }
 }
 
-/** One full-width choice; red when in use. */
+/** One full-width choice; crimson gradient when in use. */
 internal fun Context.choiceRow(name: String, chosen: Boolean, pick: () -> Unit) =
-    label(name, 15f, bold = chosen).apply {
-        background = rounded(if (chosen) ACCENT else CARD)
+    label(name, 15f, WHITE, bold = chosen).apply {
+        val base = if (chosen) rounded(ACCENT, 16) else rounded(CARD, 16)
+        background = ripple(base, 16)
         setPadding(dp(16), dp(12), dp(16), dp(12))
         isClickable = true
         isFocusable = true
@@ -243,7 +248,7 @@ internal fun showSound(context: Context, store: Store, saved: () -> Unit) {
     }
     fun button(view: android.widget.TextView) = view.apply {
         gravity = Gravity.CENTER
-        background = context.rounded(CARD)
+        background = context.ripple(context.outlined(CONTROL, EDGE, 22), 22)
         setPadding(context.dp(10), context.dp(10), context.dp(10), context.dp(10))
         isClickable = true
         isFocusable = true
