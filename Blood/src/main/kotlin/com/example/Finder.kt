@@ -11,6 +11,9 @@ import com.lagradost.cloudstream3.MovieLoadResponse
 import com.lagradost.cloudstream3.TvSeriesLoadResponse
 import com.lagradost.cloudstream3.fixUrl
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import org.json.JSONObject
 
 class Wanted(
@@ -53,7 +56,11 @@ fun episodeGroups(response: LoadResponse): List<Pair<String, List<Episode>>> = w
 
 private const val KEEP_PAGES = 600_000L
 
-class Finder(private val guard: Guard) {
+class Finder(
+    private val guard: Guard,
+    /** Provider name, whether its search answered, and the time taken in ms. */
+    private val report: (String, Boolean, Long) -> Unit
+) {
     // Pages are reused for the next episode, for 10 minutes
     private val cache = ConcurrentHashMap<String, Pair<Long, List<Page>>>()
 
@@ -109,23 +116,40 @@ class Finder(private val guard: Guard) {
             return kept
         }
 
-        var matches = first.flatMap { search(it) ?: return emptyList() }
+        // The first names are searched together
+        val answers = coroutineScope {
+            first.map { query ->
+                async {
+                    val start = System.currentTimeMillis()
+                    val found = search(query)
+                    found to System.currentTimeMillis() - start
+                }
+            }.awaitAll()
+        }
+        val answered = answers.filter { it.first != null }
+        report(api.name, answered.isNotEmpty(), (answered.ifEmpty { answers }).minOf { it.second })
+        var matches = answers.flatMap { it.first ?: return emptyList() }
         for (query in others) {
             if (matches.isNotEmpty()) break
             matches = search(query) ?: return emptyList()
         }
 
-        return matches.distinctBy { it.first.url }.take(4).mapNotNull { (result, seasons) ->
-            val page = guard(api.name, "open", 15_000) { api.load(api.fixUrl(result.url)) } as LoadResponse?
-                ?: return@mapNotNull null
-            val year = page.year
-            // A remake with the same name has a different year
-            val wrong = year != null && wanted.year != null &&
-                if (wanted.movie) kotlin.math.abs(year - wanted.year) > 1 else year < wanted.year - 1
-            if (wrong) {
-                BloodLog.add("FIND ${api.name}: skipped '${result.name}', year $year is not ${wanted.year}")
-                null
-            } else Page(seasons, "${result.name} ${page.name}", page)
+        // Matching pages are opened together; their order is kept
+        return coroutineScope {
+            matches.distinctBy { it.first.url }.take(4).map { (result, seasons) ->
+                async {
+                    val page = guard(api.name, "open", 15_000) { api.load(api.fixUrl(result.url)) } as LoadResponse?
+                        ?: return@async null
+                    val year = page.year
+                    // A remake with the same name has a different year
+                    val wrong = year != null && wanted.year != null &&
+                        if (wanted.movie) kotlin.math.abs(year - wanted.year) > 1 else year < wanted.year - 1
+                    if (wrong) {
+                        BloodLog.add("FIND ${api.name}: skipped '${result.name}', year $year is not ${wanted.year}")
+                        null
+                    } else Page(seasons, "${result.name} ${page.name}", page)
+                }
+            }.awaitAll().filterNotNull()
         }
     }
 

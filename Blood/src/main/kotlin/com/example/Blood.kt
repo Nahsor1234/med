@@ -29,6 +29,7 @@ import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -172,9 +173,24 @@ class BloodProvider(private val store: Store) : MainAPI() {
     // Outlives search(), so slow providers can still add their sources
     private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    // Provider searches of the latest query; a new query stops the older ones
+    private var latestQuery = ""
+    private var searches = SupervisorJob()
+
+    @Synchronized
+    private fun searchGroup(query: String): Job {
+        if (query != latestQuery) {
+            latestQuery = query
+            searches.cancel()
+            searches = SupervisorJob()
+        }
+        return searches
+    }
+
     override suspend fun search(query: String): List<SearchResponse>? = SearchHint.during { results(query) }
 
     private suspend fun results(query: String): List<SearchResponse>? {
+        val group = searchGroup(query)
         if (query.trim().startsWith("ai:", ignoreCase = true)) {
             return aiSearch(query.trim().substring(3).trim())
         }
@@ -195,7 +211,7 @@ class BloodProvider(private val store: Store) : MainAPI() {
         val early = ArrayList<Found>()
         var closed = false
         val jobs = others.map { api ->
-            background.launch {
+            background.launch(group) {
                 val found = searchOne(api, query, wanted)
                 val late = synchronized(lock) {
                     if (!closed) early.addAll(found)
@@ -461,7 +477,15 @@ class BloodProvider(private val store: Store) : MainAPI() {
 
     // ---- sources: all providers, preferred language first ----
 
-    private val finder = Finder { api, step, ms, block -> guarded(api, step, ms, block) }
+    private val finder = Finder({ api, step, ms, block -> guarded(api, step, ms, block) }) { api, answered, time ->
+        store.setStatus(
+            api, when {
+                answered -> "$OK, ${time / 1000}.${time % 1000 / 100} s"
+                time >= 10_000 -> SLOW
+                else -> FAILED
+            }
+        )
+    }
 
     /** The same for every episode of a title. */
     private fun showKey(data: String): String = runCatching {
@@ -480,8 +504,10 @@ class BloodProvider(private val store: Store) : MainAPI() {
         val matched = java.util.concurrent.atomic.AtomicBoolean(false)
         val active = providers()
         val collector = Collector(store.language, store.onlyLanguage, callback, store.perProvider)
-        // Fast, working providers go first
-        val ordered = active.sortedBy { if (store.status(it.name)?.startsWith(OK) == true) 0 else 1 }
+        // Numbered providers go first, then working ones
+        val numbered = store.order
+        val working = active.map { it.name }.filter { store.status(it)?.startsWith(OK) == true }.toSet()
+        val ordered = startOrder(active, numbered, { it.name in working }) { it.name }
         val limit = Semaphore(store.concurrency)
         val started = System.currentTimeMillis()
         BloodLog.add(
@@ -496,13 +522,26 @@ class BloodProvider(private val store: Store) : MainAPI() {
                     delay(8_000)
                     collector.releaseIfNothingPreferred()
                 }
+                // A place is taken before starting, so providers start in this order
+                suspend fun queued(block: suspend () -> Unit): Job {
+                    limit.acquire()
+                    return launch {
+                        try { block() } finally { limit.release() }
+                    }
+                }
                 val jobs = if (data.startsWith("{")) {
                     val wanted = Wanted.parse(data)
                     ordered.map { api ->
-                        launch {
-                            limit.withPermit {
+                        queued {
+                            // Two link loads at a time, so a site is not flooded
+                            val two = Semaphore(2)
+                            coroutineScope {
                                 finder.find(api, wanted).forEach {
-                                    loadFrom(api, it.data, it.hint, isCasting, subtitleCallback, collector, show, previous, matched)
+                                    launch {
+                                        two.withPermit {
+                                            loadFrom(api, it.data, it.hint, isCasting, subtitleCallback, collector, show, previous, matched)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -511,12 +550,10 @@ class BloodProvider(private val store: Store) : MainAPI() {
                     // Cards made from provider results already hold the pages
                     val apis = active.associateBy { it.name }
                     val entries = JSONArray(data).objects()
-                    entries.mapNotNull { entry ->
-                        val api = apis[entry.getString("a")] ?: return@mapNotNull null
-                        launch {
-                            limit.withPermit {
-                                loadFrom(api, entry.getString("d"), entry.getString("h"), isCasting, subtitleCallback, collector, show, previous, matched)
-                            }
+                        .mapNotNull { entry -> apis[entry.getString("a")]?.let { it to entry } }
+                    startOrder(entries, numbered, { it.first.name in working }) { it.first.name }.map { (api, entry) ->
+                        queued {
+                            loadFrom(api, entry.getString("d"), entry.getString("h"), isCasting, subtitleCallback, collector, show, previous, matched)
                         }
                     }
                 }
