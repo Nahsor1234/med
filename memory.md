@@ -128,6 +128,7 @@ Other: `Blood/build.gradle.kts` (version, description), `build.gradle.kts` + `se
 - To change the preview picture, also change its saved file name in `FilterUi.kt`, or phones keep the old one.
 
 ## Open tasks
+- `ui-redesign` branch (test channel setup, UI code unchanged so far): `.github/workflows/build.yml` routes non-`main`/`master` pushes (including `ui-redesign`) to `builds-test` and rewrites `/builds/` URLs in `plugins.json` to `/builds-test/`; `repo-test.json` points to `builds-test/plugins.json`. Waiting for owner confirmation on UI accent color / go-ahead before editing UI files.
 - v26 (branch `v26`, approved, PR #20; CI build passed, phone test pending, not merged): faster work inside a provider (Finder.kt, Blood.kt),
   old fallback search stops on a new query, start numbers and "No broken" (Ui.kt, Store.kt, Order.kt),
   Working/Failed also updates on play. "Fastest" button left out for now (owner).

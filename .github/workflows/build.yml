@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main, master]
   push:
-    branches: [main, master]
+    branches: [main, master, ui-redesign]
     paths-ignore: ['*.md', '*.zip']
 permissions:
   contents: write
@@ -35,20 +35,26 @@ jobs:
         env:
           TOKEN: ${{ github.token }}
         run: |
+          if [ "$GITHUB_REF_NAME" = "main" ] || [ "$GITHUB_REF_NAME" = "master" ]; then
+            target="builds"
+          else
+            target="builds-test"
+          fi
+          echo "Publishing $GITHUB_REF_NAME to $target"
           mkdir out
           cp Blood/build/*.cs3 build/plugins.json out/
           # A new file name per build, so a cached old file never meets a new checksum
-          (cd out && mv Blood.cs3 "Blood-${GITHUB_SHA::7}.cs3")
-          sed -i "s#/Blood\.cs3\"#/Blood-${GITHUB_SHA::7}.cs3\"#" out/plugins.json
-          grep -q "Blood-${GITHUB_SHA::7}.cs3" out/plugins.json
+          new="Blood-${GITHUB_SHA::7}.cs3"
+          (cd out && mv Blood.cs3 "$new")
+          sed -i "s#/builds/Blood\.cs3\"#/${target}/${new}\"#" out/plugins.json
+          grep -q "/${target}/${new}\"" out/plugins.json
           # Keep the last 10 builds: a phone with an old extension list must still find its file
           repo="https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY"
-          if [ -n "$(git ls-remote --heads "$repo" builds)" ]; then
-            git clone -q --depth 1 --branch builds "$repo" old
+          if [ -n "$(git ls-remote --heads "$repo" "refs/heads/$target")" ]; then
+            git clone -q --depth 1 --branch "$target" "$repo" old
           else
             mkdir old
           fi
-          new="Blood-${GITHUB_SHA::7}.cs3"
           # builds.txt lists the files, oldest first
           { cat old/builds.txt 2>/dev/null || (cd old && ls *.cs3 2>/dev/null) || true; } |
             grep -vxF "$new" > list || true
@@ -58,9 +64,9 @@ jobs:
             if [ "$file" != "$new" ]; then cp "old/$file" out/; fi
           done < out/builds.txt
           cd out
-          git init -b builds
+          git init -b "$target"
           git config user.email "actions@github.com"
           git config user.name "GitHub Actions"
           git add .
-          git commit -m "Build $GITHUB_SHA"
-          git push --force "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" builds
+          git commit -m "Build $GITHUB_SHA ($GITHUB_REF_NAME)"
+          git push --force "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" "$target"

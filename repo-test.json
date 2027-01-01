@@ -1,0 +1,8 @@
+{
+  "name": "Nahsor Plugins (Test)",
+  "description": "Blood UI redesign test builds (builds-test branch)",
+  "manifestVersion": 1,
+  "pluginLists": [
+    "https://raw.githubusercontent.com/Nahsor1234/med/builds-test/plugins.json"
+  ]
+}
