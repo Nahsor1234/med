@@ -128,6 +128,9 @@ Other: `Blood/build.gradle.kts` (version, description), `build.gradle.kts` + `se
 - To change the preview picture, also change its saved file name in `FilterUi.kt`, or phones keep the old one.
 
 ## Open tasks
+- v26 (branch `v26`, approved; CI and phone test pending): faster work inside a provider (Finder.kt, Blood.kt),
+  old fallback search stops on a new query, start numbers and "No broken" (Ui.kt, Store.kt, Order.kt),
+  Working/Failed also updates on play. "Fastest" button left out for now (owner).
 - v24 merged (PR #18): delete/restore built-in presets, Find extensions redesign. Owner saw that the MegaRepo
   help opened off screen.
 - v25 (PR #19; CI tests and build passed; owner phone test pending): "Blood is searching" label and scroll to top

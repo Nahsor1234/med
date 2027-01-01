@@ -65,6 +65,14 @@ class Store(context: Context) {
         get() = settings.getStringSet("disabled", null)?.toSet() ?: emptySet()
         set(value) = settings.edit().putStringSet("disabled", value).apply()
 
+    /** Numbered providers, first to start first. */
+    var order: List<String>
+        get() = runCatching {
+            val a = JSONArray(settings.getString("order", "[]"))
+            List(a.length()) { a.getString(it) }
+        }.getOrDefault(emptyList())
+        set(value) = settings.edit().putString("order", JSONArray(value).toString()).apply()
+
     /** Seconds before search shows what it has. */
     var waitSeconds: Int
         get() = settings.getInt("wait_seconds", 5)

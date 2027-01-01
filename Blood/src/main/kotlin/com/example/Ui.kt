@@ -32,13 +32,15 @@ import kotlinx.coroutines.CancellationException
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
+import android.graphics.drawable.GradientDrawable
+import android.widget.TextView
 import android.widget.ProgressBar
 import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 
 private const val NAME = "Blood"
-const val VERSION = 25
+const val VERSION = 26
 private const val PREVIOUS = "previous_providers"
 
 internal fun toast(context: Context, message: String) =
@@ -453,7 +455,24 @@ private fun showAi(context: Context, store: Store, saved: () -> Unit) {
 
 private fun showProviders(context: Context, store: Store, saved: () -> Unit) {
     val content = context.column()
-    val boxes = allProviderNames().map { name ->
+    val names = allProviderNames()
+    val lines = HashMap<String, View>()
+    val circles = HashMap<String, TextView>()
+    // Numbered providers stay on top, in number order
+    fun arrange() {
+        val numbered = store.order.filter { it in names }
+        content.removeAllViews()
+        (numbered + names.filter { it !in numbered }).forEach { content.addView(lines[it]) }
+        circles.forEach { (name, circle) ->
+            val number = numbered.indexOf(name) + 1
+            circle.text = if (number > 0) number.toString() else ""
+            circle.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                if (number > 0) setColor(ACCENT) else setStroke(context.dp(1), GREY)
+            }
+        }
+    }
+    val boxes = names.map { name ->
         val status = store.status(name)
         val color = when {
             status == null -> GREY
@@ -472,22 +491,45 @@ private fun showProviders(context: Context, store: Store, saved: () -> Unit) {
             addView(context.label(name, 15f))
             addView(context.label(status ?: "Not searched yet", 12f, color))
         }
+        val circle = context.label("", 14f, WHITE, true).apply {
+            gravity = Gravity.CENTER
+            contentDescription = "Start number for $name"
+            setOnClickListener {
+                store.order = toggleNumber(store.order, name)
+                arrange()
+            }
+        }
+        circles[name] = circle
         val line = LinearLayout(context).apply {
             background = context.rounded(CARD)
             gravity = Gravity.CENTER_VERTICAL
             setPadding(context.dp(8), context.dp(8), context.dp(12), context.dp(8))
             addView(box)
-            addView(text)
+            addView(text, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(circle, LinearLayout.LayoutParams(context.dp(40), context.dp(40)))
             setOnClickListener { box.toggle() }
         }
-        content.addSpaced(line, 6)
+        line.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(6) }
+        lines[name] = line
         name to box
     }
+    arrange()
     screen(context, "Providers to search", content, listOf(
         Action("All") { boxes.forEach { it.second.isChecked = true } },
-        Action("None") { boxes.forEach { it.second.isChecked = false } }
+        Action("None") { boxes.forEach { it.second.isChecked = false } },
+        Action("No broken") {
+            // With no working provider, the internet is the likelier fault
+            if (names.none { store.status(it)?.startsWith(OK) == true }) {
+                toast(context, "No provider is marked Working. Check your internet and play a title first.")
+            } else {
+                val broken = boxes.filter { it.second.isChecked && store.status(it.first) == FAILED }
+                broken.forEach { it.second.isChecked = false }
+                toast(context, "Turned off ${broken.size} failed providers")
+            }
+        }
     )).setOnDismissListener {
         BloodLog.add("Providers turned off: ${store.disabled.joinToString().ifEmpty { "none" }}")
+        BloodLog.add("Start order: ${store.order.joinToString().ifEmpty { "not set" }}")
         saved()
     }
 }
